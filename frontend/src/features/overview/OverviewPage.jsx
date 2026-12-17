@@ -16,7 +16,6 @@ export function OverviewPage() {
     lastUpdatedAt,
     clearError,
     refreshCampaignWorkspace,
-    seedAndLoadDemo,
     generateInitialPlan,
   } = useWinterWiseStore();
 
@@ -26,7 +25,7 @@ export function OverviewPage() {
 
   const stats = campaignDetails?.stats || {};
   const chartData = shelters.map((s) => ({
-    name: s.shelterId,
+    name: s.name || s.shelterId,
     demand: s.requiredBlankets,
     stock: s.currentStock,
   }));
@@ -37,15 +36,15 @@ export function OverviewPage() {
         <div>
           <h1 className="text-xl font-bold text-white">Operational Overview</h1>
           <p className="text-xs text-slate-400">
-            Delhi Winter Relief 2026 — Synthetic Humanitarian Logistics Baseline
+            WINTERWISE Live Humanitarian Logistics &amp; Disruption Intelligence
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
-            onClick={seedAndLoadDemo}
-            className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/25"
+            onClick={() => navigate("/campaigns")}
+            className="rounded-lg border border-slate-700 bg-navy-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-navy-700"
           >
-            Seed Delhi Demo (600 / 500)
+            Manage Campaigns
           </button>
           <button
             onClick={async () => {
@@ -69,10 +68,10 @@ export function OverviewPage() {
 
       {!campaigns.length && !loading ? (
         <EmptyState
-          title="No active campaigns in this tenant"
-          description="Seed the synthetic Delhi Winter Relief 2026 scenario (5 shelters, 3 centres, 8 volunteers, 600 blankets, 500 demand) or create a custom campaign."
-          actionLabel="Seed Delhi Winter Relief 2026"
-          onAction={seedAndLoadDemo}
+          title="No active campaigns in this organization"
+          description="Create an operational campaign and onboard verified shelters, collection centres, inventory batches, and volunteers to begin planning."
+          actionLabel="Create First Campaign"
+          onAction={() => navigate("/campaigns")}
         />
       ) : (
         <>
@@ -134,7 +133,7 @@ export function OverviewPage() {
                     <span className="font-semibold text-white">
                       {planData.currentSnapshot?.metrics?.total_delivered ?? 0}
                     </span>{" "}
-                    / {planData.currentSnapshot?.metrics?.total_demand ?? 500} blankets
+                    / {planData.currentSnapshot?.metrics?.total_demand ?? stats.totalDemand ?? 0} blankets
                   </div>
                   <button
                     onClick={() => navigate("/recovery-workspace")}

@@ -1,4 +1,4 @@
-"""Campaign CRUD and Delhi Winter Relief 2026 reproducible seeding endpoints."""
+"""Operational Campaign CRUD endpoints (no production seed data)."""
 
 from uuid import uuid4
 
@@ -9,7 +9,6 @@ from backend.shared.auth import AuthContext, require_roles
 from backend.shared.database import Repository, get_repository
 from backend.shared.errors import get_request_id, success_response
 from backend.shared.security import authorize_campaign_access
-from backend.shared.seed import seed_delhi_winter_relief
 from backend.shared.validation import CampaignCreateRequest, utc_now_iso
 
 router = APIRouter(tags=["Campaigns"])
@@ -22,35 +21,8 @@ def create_campaign(
     ctx: AuthContext = Depends(require_roles("Coordinator")),
     repo: Repository = Depends(get_repository),
 ):
-    """Create a campaign (or seed Delhi Winter Relief 2026 when seedDemo=true)."""
+    """Create a genuine empty operational campaign (real entities are onboarded separately)."""
     req_id = get_request_id(request)
-    if payload.seed_demo:
-        cid = "camp-delhi-2026"
-        seed_info = seed_delhi_winter_relief(
-            repo, tenant_id=ctx.tenant_id, campaign_id=cid, actor_sub=ctx.sub
-        )
-        campaign = authorize_campaign_access(repo, ctx, cid)
-        if not seed_info.get("alreadySeeded"):
-            record_audit_event(
-                repo,
-                tenant_id=ctx.tenant_id,
-                campaign_id=cid,
-                actor=ctx.sub,
-                actor_role="Coordinator",
-                event_type="CampaignSeeded",
-                stage="INIT",
-                correlation_id=req_id,
-                after_ref=f"CAMP#{cid}#v1",
-                source_version=1,
-                details=seed_info,
-            )
-        return success_response(
-            data={"campaign": campaign, "seed": seed_info},
-            message="Delhi Winter Relief 2026 demo campaign ready",
-            request_id=req_id,
-            status_code=201,
-        )
-
     now = utc_now_iso()
     cid = f"camp-{uuid4().hex[:8]}"
     item = {

@@ -9,9 +9,11 @@ from backend.functions.planning.router import router as planning_router
 from backend.functions.recovery.router import router as recovery_router
 from backend.functions.scenarios.router import router as scenarios_router
 from backend.shared.errors import register_exception_handlers
+from backend.shared.middleware import register_security_middleware
 
-app = FastAPI(title="WINTERWISE Planning & Recovery Workflow API", version="0.1.0")
+app = FastAPI(title="WINTERWISE Planning & Recovery Workflow API", version="1.0.0")
 register_exception_handlers(app)
+register_security_middleware(app)
 
 app.include_router(planning_router)
 app.include_router(scenarios_router)

@@ -1,4 +1,4 @@
-"""Deterministic synthetic demo seeder for Delhi Winter Relief 2026."""
+"""Isolated automated-test campaign fixture. NEVER imported by production code or API routes."""
 
 from __future__ import annotations
 
@@ -14,18 +14,17 @@ from backend.shared.validation import (
 )
 
 
-def seed_delhi_winter_relief(
+def populate_test_campaign_fixture(
     repo: Repository,
     tenant_id: str,
-    campaign_id: str = "camp-delhi-2026",
-    actor_sub: str = "seed-coordinator",
+    campaign_id: str = "camp-test-ops",
+    actor_sub: str = "test-coord",
 ) -> dict[str, Any]:
     """
-    Seed reproducible synthetic Delhi Winter Relief 2026 scenario through the real Repository:
-    - 5 shelters (total initial demand = 500 blankets)
-    - 3 collection centres (total initial stock = 600 blankets across 12 bundles of 50)
-    - 8 volunteers
-    - Multiple vehicles and routes
+    Populate a deterministic multi-node logistics campaign inside isolated test storage:
+    - 5 shelters (total demand = 500 blankets)
+    - 3 collection centres (total stock = 600 blankets across 12 bundles of 50)
+    - 8 volunteers & 10 routes
     """
     now = utc_now_iso()
     pk_camp = f"TENANT#{tenant_id}#CAMP#{campaign_id}"
@@ -40,6 +39,7 @@ def seed_delhi_winter_relief(
             "shelters": 5,
             "centres": 3,
             "volunteers": 8,
+            "fixture": True,
         }
 
     campaign = {
@@ -50,14 +50,14 @@ def seed_delhi_winter_relief(
         "entityType": "CAMPAIGN",
         "campaignId": campaign_id,
         "tenantId": tenant_id,
-        "name": "Delhi Winter Relief 2026",
-        "description": "Synthetic demonstration campaign for winter blanket distribution & fog recovery.",
-        "region": "Delhi NCR",
+        "name": "North Zone Relief Test Campaign",
+        "description": "Automated integration test fixture for allocation & recovery testing.",
+        "region": "North Zone",
         "startDate": "2026-12-17",
         "endDate": "2026-12-24",
         "targetBeneficiaries": 500,
         "status": "ACTIVE",
-        "synthetic": True,
+        "dataSource": "TEST_FIXTURE",
         "version": 1,
         "createdAt": now,
         "updatedAt": now,
@@ -66,9 +66,9 @@ def seed_delhi_winter_relief(
     repo.put_item(campaign)
 
     centres = [
-        ("ctr-north", "ISBT Kashmere Gate Hub", "Kashmere Gate, North Delhi", 28.6675, 77.2282, 250),
-        ("ctr-central", "Connaught Relief Depot", "CP Block B, Central Delhi", 28.6315, 77.2167, 200),
-        ("ctr-south", "Okhla Logistics Hub", "Okhla Phase II, South Delhi", 28.5355, 77.2732, 150),
+        ("ctr-north", "North Depot Hub", "North Sector", 28.6675, 77.2282, 250),
+        ("ctr-central", "Central Depot", "Central Sector", 28.6315, 77.2167, 200),
+        ("ctr-south", "South Logistics Hub", "South Sector", 28.5355, 77.2732, 150),
     ]
     for cid, name, loc, lat, lng, stock in centres:
         repo.put_item(
@@ -85,24 +85,21 @@ def seed_delhi_winter_relief(
                 "location": loc,
                 "lat": lat,
                 "lng": lng,
+                "storageCapacity": 1000,
                 "availableBlankets": stock,
                 "reservedBlankets": 0,
                 "dispatchedBlankets": 0,
                 "deliveredBlankets": 0,
                 "damagedBlankets": 0,
-                "synthetic": True,
+                "operationalStatus": "OPEN",
+                "dataSource": "TEST_FIXTURE",
                 "version": 1,
                 "createdAt": now,
                 "updatedAt": now,
             }
         )
 
-    # 12 bundles x 50 blankets = 600 blankets total
-    bundle_specs = [
-        ("ctr-north", 5),  # 250
-        ("ctr-central", 4),  # 200
-        ("ctr-south", 3),  # 150
-    ]
+    bundle_specs = [("ctr-north", 5), ("ctr-central", 4), ("ctr-south", 3)]
     bundle_idx = 1
     for cid, count in bundle_specs:
         for _ in range(count):
@@ -127,35 +124,19 @@ def seed_delhi_winter_relief(
                     "reservedByVolunteerId": None,
                     "claimedByVolunteerId": None,
                     "reservationExpiresAtEpoch": None,
-                    "synthetic": True,
+                    "dataSource": "TEST_FIXTURE",
                     "version": 1,
                     "createdAt": now,
                     "updatedAt": now,
                 }
             )
 
-    # 5 shelters summing to 500 required blankets
     shelters = [
-        (
-            "shl-01", "Yamuna Ghat Night Shelter", "Yamuna Bazar",
-            28.6612, 77.2435, 130, 130, 0, UrgencyLevel.CRITICAL, 90,
-        ),
-        (
-            "shl-02", "Nizamuddin Rain Basera", "Nizamuddin East",
-            28.5919, 77.2512, 110, 110, 0, UrgencyLevel.HIGH, 120,
-        ),
-        (
-            "shl-03", "Anand Vihar Transit Camp", "Anand Vihar",
-            28.6469, 77.3160, 100, 100, 0, UrgencyLevel.CRITICAL, 105,
-        ),
-        (
-            "shl-04", "Sarai Kale Khan Shelter", "Sarai Kale Khan",
-            28.5882, 77.2591, 90, 90, 0, UrgencyLevel.MEDIUM, 150,
-        ),
-        (
-            "shl-05", "AIIMS Metro Night Camp", "Safdarjung",
-            28.5672, 77.2100, 70, 70, 0, UrgencyLevel.HIGH, 135,
-        ),
+        ("shl-01", "Shelter Alpha", "Sector 1", 28.6612, 77.2435, 130, 130, 0, UrgencyLevel.CRITICAL, 90),
+        ("shl-02", "Shelter Beta", "Sector 2", 28.5919, 77.2512, 110, 110, 0, UrgencyLevel.HIGH, 120),
+        ("shl-03", "Shelter Gamma", "Sector 3", 28.6469, 77.3160, 100, 100, 0, UrgencyLevel.CRITICAL, 105),
+        ("shl-04", "Shelter Delta", "Sector 4", 28.5882, 77.2591, 90, 90, 0, UrgencyLevel.MEDIUM, 150),
+        ("shl-05", "Shelter Epsilon", "Sector 5", 28.5672, 77.2100, 70, 70, 0, UrgencyLevel.HIGH, 135),
     ]
     for sid, name, loc, lat, lng, ben, req, cur_stock, urg, deadline in shelters:
         shortage, overstock = compute_shelter_shortage(req, cur_stock)
@@ -175,8 +156,10 @@ def seed_delhi_winter_relief(
                 "lat": lat,
                 "lng": lng,
                 "beneficiaries": ben,
+                "capacity": ben + 50,
                 "requiredBlankets": req,
                 "currentStock": cur_stock,
+                "minimumStockLevel": 20,
                 "shortage": shortage,
                 "overstock": overstock,
                 "urgency": urg.value,
@@ -185,25 +168,24 @@ def seed_delhi_winter_relief(
                 "deadlineMinutes": deadline,
                 "deliveryStatus": "PENDING",
                 "contactHandle": f"lead-{sid}",
-                "synthetic": True,
+                "dataSource": "TEST_FIXTURE",
                 "version": 1,
                 "createdAt": now,
                 "updatedAt": now,
             }
         )
 
-    # 8 volunteers
     volunteers = [
-        ("vol-ravi", "Ravi Kumar", "Ghaziabad Rail Link", "TRAIN", 140, 2, [0, 1, 2, 3]),
-        ("vol-ananya", "Ananya Sharma", "Kashmere Gate", "VAN", 150, 2, [0, 1, 2, 3]),
-        ("vol-arjun", "Arjun Verma", "Connaught Place", "VAN", 140, 2, [0, 1, 2, 3]),
-        ("vol-meera", "Meera Nair", "Okhla Hub", "VAN", 130, 2, [0, 1, 2, 3]),
-        ("vol-kabir", "Kabir Khan", "New Delhi Station", "TRAIN", 120, 2, [0, 1, 2, 3]),
-        ("vol-priya", "Priya Singh", "Lajpat Nagar", "BIKE", 80, 3, [0, 1, 2, 3]),
-        ("vol-dev", "Dev Patel", "Preet Vihar", "VAN", 130, 2, [0, 1, 2, 3]),
-        ("vol-sana", "Sana Mirza", "AIIMS Zone", "VAN", 120, 2, [0, 1, 2, 3]),
+        ("vol-ravi", "Volunteer 1", "Rail Link A", "TRAIN", 140, 2, [0, 1, 2, 3], "12951", "NDLS"),
+        ("vol-ananya", "Volunteer 2", "Hub North", "VAN", 150, 2, [0, 1, 2, 3], None, None),
+        ("vol-arjun", "Volunteer 3", "Central Hub", "VAN", 140, 2, [0, 1, 2, 3], None, None),
+        ("vol-meera", "Volunteer 4", "South Hub", "VAN", 130, 2, [0, 1, 2, 3], None, None),
+        ("vol-kabir", "Volunteer 5", "Station NDLS", "TRAIN", 120, 2, [0, 1, 2, 3], "12302", "HWH"),
+        ("vol-priya", "Volunteer 6", "South Bike", "BIKE", 80, 3, [0, 1, 2, 3], None, None),
+        ("vol-dev", "Volunteer 7", "East Van", "VAN", 130, 2, [0, 1, 2, 3], None, None),
+        ("vol-sana", "Volunteer 8", "Zone South", "VAN", 120, 2, [0, 1, 2, 3], None, None),
     ]
-    for vid, handle, loc, mode, cap, trips, slots in volunteers:
+    for vid, handle, loc, mode, cap, trips, slots, train_no, station in volunteers:
         repo.put_item(
             {
                 "PK": pk_camp,
@@ -220,15 +202,17 @@ def seed_delhi_winter_relief(
                 "carryingCapacity": cap,
                 "maxTripsDay": trips,
                 "availabilitySlots": slots,
+                "assignedTrainNumber": train_no,
+                "boardingStationCode": station,
+                "verificationStatus": "VERIFIED",
                 "status": "AVAILABLE",
-                "synthetic": True,
+                "dataSource": "TEST_FIXTURE",
                 "version": 1,
                 "createdAt": now,
                 "updatedAt": now,
             }
         )
 
-    # Vehicles & multiple routes linking centres -> shelters
     routes = [
         ("rte-01", "ctr-north", "shl-01", "veh-van-1", 150, 25),
         ("rte-02", "ctr-north", "shl-03", "veh-rail-1", 140, 35),
@@ -258,7 +242,7 @@ def seed_delhi_winter_relief(
                 "enabled": True,
                 "campaignId": campaign_id,
                 "tenantId": tenant_id,
-                "synthetic": True,
+                "dataSource": "TEST_FIXTURE",
                 "version": 1,
                 "createdAt": now,
                 "updatedAt": now,
@@ -274,5 +258,5 @@ def seed_delhi_winter_relief(
         "centres": 3,
         "volunteers": 8,
         "routes": len(routes),
-        "synthetic": True,
+        "fixture": True,
     }

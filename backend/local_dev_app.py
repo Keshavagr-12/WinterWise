@@ -16,17 +16,25 @@ from backend.functions.recovery.router import router as recovery_router
 from backend.functions.scenarios.router import router as scenarios_router
 from backend.functions.shelters.router import router as shelters_router
 from backend.functions.volunteers.router import router as volunteers_router
+from backend.shared.config import get_settings
 from backend.shared.errors import register_exception_handlers
+from backend.shared.middleware import register_security_middleware
 
-app = FastAPI(title="WINTERWISE Local Combined Dev API", version="0.1.0")
+app = FastAPI(title="WINTERWISE Combined Operational API", version="1.0.0")
 register_exception_handlers(app)
+register_security_middleware(app)
+
+_cfg = get_settings()
+_allowed_headers = ["Authorization", "Content-Type", "Idempotency-Key", "X-Request-Id"]
+if not _cfg.is_production_like:
+    _allowed_headers.extend(["X-Local-User-Sub", "X-Local-Tenant-Id", "X-Local-Roles", "X-Local-Volunteer-Id"])
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=_cfg.cors_origin_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=_allowed_headers,
 )
 
 app.add_api_route("/health", health_check, methods=["GET"], tags=["Health"])

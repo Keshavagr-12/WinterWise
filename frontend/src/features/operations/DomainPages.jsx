@@ -4,21 +4,22 @@ import { api } from "../../services/apiClient.js";
 import { useWinterWiseStore } from "../../stores/useWinterWiseStore.js";
 
 export function CampaignsPage() {
-  const { session, campaigns, loading, error, clearError, lastUpdatedAt, refreshCampaignWorkspace, seedAndLoadDemo } =
+  const { session, campaigns, loading, error, clearError, lastUpdatedAt, refreshCampaignWorkspace } =
     useWinterWiseStore();
   const [name, setName] = useState("");
-  const [region, setRegion] = useState("Delhi NCR");
+  const [region, setRegion] = useState("");
 
   const handleCreate = async (e) => {
     e.preventDefault();
     await api.createCampaign(session, {
       name,
       region,
-      startDate: "2026-12-17",
-      endDate: "2026-12-24",
+      startDate: new Date().toISOString().slice(0, 10),
+      endDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
       targetBeneficiaries: 200,
     });
     setName("");
+    setRegion("");
     await refreshCampaignWorkspace();
   };
 
@@ -26,12 +27,6 @@ export function CampaignsPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-white">Campaigns</h1>
-        <button
-          onClick={seedAndLoadDemo}
-          className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950"
-        >
-          Seed Delhi Winter Relief 2026
-        </button>
       </div>
       <StateBanner loading={loading} error={error} onDismiss={clearError} lastUpdatedAt={lastUpdatedAt} />
 

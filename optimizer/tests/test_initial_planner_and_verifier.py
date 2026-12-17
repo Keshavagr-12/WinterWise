@@ -4,9 +4,8 @@ from fastapi.testclient import TestClient
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from backend.functions.crud_app import app as crud_app
 from backend.functions.workflow_app import app as workflow_app
-from backend.shared.database import reset_local_repository
+from backend.shared.database import get_repository, reset_local_repository
 from optimizer.initial_planner.planner import solve_initial_plan
 from optimizer.models.domain import (
     CentreInput,
@@ -16,6 +15,7 @@ from optimizer.models.domain import (
     VolunteerInput,
 )
 from optimizer.verifier.verifier import verify_plan_independently
+from tests.fixtures.sample_campaign import populate_test_campaign_fixture
 
 
 def test_case1_feasible_allocation():
@@ -205,35 +205,22 @@ def test_property_all_feasible_plans_pass_independent_verifier(stock: int, deman
     assert ver.status in {"VALID", "VALID_WITH_WARNINGS"}
 
 
-def test_delhi_demo_initial_plan_and_digital_twin_api():
-    """End-to-end Phase 4 API test: seed Delhi 600/500 demo -> POST /plans/generate -> GET /plans/{id}."""
+def test_fixture_initial_plan_and_digital_twin_api():
+    """End-to-end Phase 4 API test: test fixture -> POST /plans/generate -> GET /plans/{id}."""
     reset_local_repository()
-    crud = TestClient(crud_app)
     wf = TestClient(workflow_app)
     coord = {
         "X-Local-User-Sub": "coord-1",
-        "X-Local-Tenant-Id": "t-delhi",
+        "X-Local-Tenant-Id": "t-opt",
         "X-Local-Roles": "Coordinator",
     }
 
-    seed_resp = crud.post(
-        "/campaigns",
-        headers=coord,
-        json={
-            "name": "Delhi Winter Relief 2026",
-            "region": "Delhi NCR",
-            "startDate": "2026-12-17",
-            "endDate": "2026-12-24",
-            "targetBeneficiaries": 500,
-            "seedDemo": True,
-        },
-    )
-    assert seed_resp.status_code == 201
+    populate_test_campaign_fixture(get_repository(), tenant_id="t-opt", campaign_id="camp-test-ops")
 
     gen_resp = wf.post(
         "/plans/generate",
         headers=coord,
-        json={"campaignId": "camp-delhi-2026", "horizonMinutes": 240},
+        json={"campaignId": "camp-test-ops", "horizonMinutes": 240},
     )
     assert gen_resp.status_code == 201
     data = gen_resp.json()["data"]
@@ -245,6 +232,6 @@ def test_delhi_demo_initial_plan_and_digital_twin_api():
     assert data["digitalTwin"]["nodeCount"] > 10
     assert data["digitalTwin"]["edgeCount"] > 10
 
-    get_resp = wf.get(f"/plans/{plan_id}?campaignId=camp-delhi-2026", headers=coord)
+    get_resp = wf.get(f"/plans/{plan_id}?campaignId=camp-test-ops", headers=coord)
     assert get_resp.status_code == 200
     assert get_resp.json()["data"]["plan"]["activeVersion"] == 1

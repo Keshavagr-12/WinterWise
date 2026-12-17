@@ -3,7 +3,8 @@
 from fastapi.testclient import TestClient
 
 from backend.functions.crud_app import app as crud_app
-from backend.shared.database import reset_local_repository
+from backend.shared.database import get_repository, reset_local_repository
+from tests.fixtures.sample_campaign import populate_test_campaign_fixture
 
 
 def _hdrs(sub: str, tenant: str, roles: str, vol_id: str | None = None) -> dict[str, str]:
@@ -18,25 +19,13 @@ def test_crud_domain_endpoints_and_audit_trail():
     client = TestClient(crud_app)
     coord = _hdrs("coord-1", "tenant-a", "Coordinator")
 
-    # 1. Seed campaign
-    c_resp = client.post(
-        "/campaigns",
-        headers=coord,
-        json={
-            "name": "Delhi Relief",
-            "region": "Delhi",
-            "startDate": "2026-12-17",
-            "endDate": "2026-12-24",
-            "targetBeneficiaries": 500,
-            "seedDemo": True,
-        },
-    )
-    assert c_resp.status_code == 201
+    # 1. Populate isolated test fixture campaign
+    populate_test_campaign_fixture(get_repository(), tenant_id="tenant-a", campaign_id="camp-test-ops")
 
     # 2. List campaigns & get details
     lst = client.get("/campaigns", headers=coord).json()["data"]["items"]
     assert len(lst) == 1
-    details = client.get("/campaigns/camp-delhi-2026", headers=coord).json()["data"]
+    details = client.get("/campaigns/camp-test-ops", headers=coord).json()["data"]
     assert details["stats"]["totalDemand"] == 500
     assert details["stats"]["totalCentreStock"] == 600
 
@@ -45,9 +34,9 @@ def test_crud_domain_endpoints_and_audit_trail():
         "/shelters",
         headers=coord,
         json={
-            "campaignId": "camp-delhi-2026",
-            "name": "Kashmere Gate Extension",
-            "location": "North Delhi",
+            "campaignId": "camp-test-ops",
+            "name": "North Sector Extension",
+            "location": "North Sector",
             "beneficiaries": 40,
             "requiredBlankets": 40,
             "currentStock": 10,
@@ -62,7 +51,7 @@ def test_crud_domain_endpoints_and_audit_trail():
         "/volunteers",
         headers=coord,
         json={
-            "campaignId": "camp-delhi-2026",
+            "campaignId": "camp-test-ops",
             "nameHandle": "Kiran Rao",
             "startLocation": "Civil Lines",
             "transportMode": "VAN",
@@ -75,7 +64,7 @@ def test_crud_domain_endpoints_and_audit_trail():
         "/inventory/bundles",
         headers=coord,
         json={
-            "campaignId": "camp-delhi-2026",
+            "campaignId": "camp-test-ops",
             "centreId": "ctr-north",
             "bundleCount": 2,
             "blanketsPerBundle": 25,
@@ -85,9 +74,8 @@ def test_crud_domain_endpoints_and_audit_trail():
     assert len(b_resp.json()["data"]["bundles"]) == 2
 
     # 4. Verify audit events persisted chronologically
-    audit = client.get("/audit?campaignId=camp-delhi-2026", headers=coord).json()["data"]["events"]
+    audit = client.get("/audit?campaignId=camp-test-ops", headers=coord).json()["data"]["events"]
     types = [e["eventType"] for e in audit]
-    assert "CampaignSeeded" in types
     assert "ShelterRegistered" in types
     assert "VolunteerRegistered" in types
     assert "InventoryBundlesAdded" in types
@@ -97,25 +85,13 @@ def test_tenant_isolation_and_rbac_enforcement():
     """Test H (Phase 3 portion): cross-tenant denial and volunteer write restriction."""
     reset_local_repository()
     client = TestClient(crud_app)
-    coord_a = _hdrs("coord-a", "tenant-a", "Coordinator")
     coord_b = _hdrs("coord-b", "tenant-b", "Coordinator")
     vol_a = _hdrs("sub-ravi", "tenant-a", "Volunteer", vol_id="vol-ravi")
 
-    client.post(
-        "/campaigns",
-        headers=coord_a,
-        json={
-            "name": "Demo A",
-            "region": "Delhi",
-            "startDate": "2026-12-17",
-            "endDate": "2026-12-24",
-            "targetBeneficiaries": 500,
-            "seedDemo": True,
-        },
-    )
+    populate_test_campaign_fixture(get_repository(), tenant_id="tenant-a", campaign_id="camp-test-ops")
 
     # Tenant B cannot read Tenant A campaign
-    cross = client.get("/campaigns/camp-delhi-2026", headers=coord_b)
+    cross = client.get("/campaigns/camp-test-ops", headers=coord_b)
     assert cross.status_code == 404
 
     # Volunteer cannot create shelters or spoof another volunteerId
@@ -123,7 +99,7 @@ def test_tenant_isolation_and_rbac_enforcement():
         "/shelters",
         headers=vol_a,
         json={
-            "campaignId": "camp-delhi-2026",
+            "campaignId": "camp-test-ops",
             "name": "Unauthorized",
             "location": "X",
             "beneficiaries": 10,
@@ -136,7 +112,7 @@ def test_tenant_isolation_and_rbac_enforcement():
         "/claims",
         headers={**vol_a, "Idempotency-Key": "spoof-1"},
         json={
-            "campaignId": "camp-delhi-2026",
+            "campaignId": "camp-test-ops",
             "bundleId": "bnd-001",
             "action": "CLAIM",
             "expectedVersion": 1,

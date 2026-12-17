@@ -4,7 +4,7 @@ import { api } from "../services/apiClient.js";
 export const useWinterWiseStore = create((set, get) => ({
   session: null,
   campaigns: [],
-  activeCampaignId: "camp-delhi-2026",
+  activeCampaignId: null,
   campaignDetails: null,
   shelters: [],
   volunteers: [],
@@ -26,25 +26,6 @@ export const useWinterWiseStore = create((set, get) => ({
   setSession: (session) => set({ session }),
   clearError: () => set({ error: null }),
   setActiveCampaignId: (id) => set({ activeCampaignId: id }),
-
-  seedAndLoadDemo: async () => {
-    const { session } = get();
-    set({ loading: true, error: null });
-    try {
-      await api.createCampaign(session, {
-        name: "Delhi Winter Relief 2026",
-        region: "Delhi NCR",
-        startDate: "2026-12-17",
-        endDate: "2026-12-24",
-        targetBeneficiaries: 500,
-        seedDemo: true,
-      });
-      set({ activeCampaignId: "camp-delhi-2026" });
-      await get().refreshCampaignWorkspace();
-    } catch (err) {
-      set({ error: err.message, loading: false });
-    }
-  },
 
   refreshCampaignWorkspace: async () => {
     const { session, activeCampaignId, activePlanId } = get();

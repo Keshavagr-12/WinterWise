@@ -7,10 +7,12 @@ from ai.agent.assistant import run_assistant_turn
 from backend.shared.auth import AuthContext, require_roles
 from backend.shared.database import Repository, get_repository
 from backend.shared.errors import get_request_id, register_exception_handlers, success_response
+from backend.shared.middleware import register_security_middleware
 from backend.shared.validation import AssistantMessageRequest
 
-app = FastAPI(title="WINTERWISE Bilingual Operations Assistant API", version="0.1.0")
+app = FastAPI(title="WINTERWISE Bilingual Operations Assistant API", version="1.0.0")
 register_exception_handlers(app)
+register_security_middleware(app)
 
 
 @app.post("/assistant/message")

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from backend.functions.crud_app import app as crud_app
 from backend.shared.database import get_repository, reset_local_repository
+from tests.fixtures.sample_campaign import populate_test_campaign_fixture
 
 
 def _headers(sub: str, tenant: str, roles: str, volunteer_id: str | None = None) -> dict[str, str]:
@@ -24,19 +25,7 @@ def test_concurrent_claims_exactly_one_wins_and_stock_never_negative():
     reset_local_repository()
     client = TestClient(crud_app)
     coord = _headers("coord-1", "t-1", "Coordinator")
-    seed_resp = client.post(
-        "/campaigns",
-        headers=coord,
-        json={
-            "name": "Demo",
-            "region": "Delhi",
-            "startDate": "2026-12-17",
-            "endDate": "2026-12-24",
-            "targetBeneficiaries": 500,
-            "seedDemo": True,
-        },
-    )
-    assert seed_resp.status_code == 201
+    populate_test_campaign_fixture(get_repository(), tenant_id="t-1", campaign_id="camp-test-ops")
 
     def claim_as(vol_id: str, key: str):
         c = TestClient(crud_app)
@@ -47,7 +36,7 @@ def test_concurrent_claims_exactly_one_wins_and_stock_never_negative():
                 "Idempotency-Key": key,
             },
             json={
-                "campaignId": "camp-delhi-2026",
+                "campaignId": "camp-test-ops",
                 "bundleId": "bnd-001",
                 "action": "CLAIM",
                 "expectedVersion": 1,
@@ -62,7 +51,7 @@ def test_concurrent_claims_exactly_one_wins_and_stock_never_negative():
     statuses = sorted([r1.status_code, r2.status_code])
     assert statuses == [200, 409]
 
-    inv = client.get("/inventory?campaignId=camp-delhi-2026", headers=coord).json()["data"]
+    inv = client.get("/inventory?campaignId=camp-test-ops", headers=coord).json()["data"]
     north = next(c for c in inv["centres"] if c["centreId"] == "ctr-north")
     assert north["availableBlankets"] == 200  # 250 - 50 (never 150)
     assert north["dispatchedBlankets"] == 50
@@ -72,19 +61,7 @@ def test_cross_volunteer_reserved_bundle_steal_denied_and_expired_reclaimed():
     """Test E (Reservation Ownership & Expiry): Only reservation owner can claim until expired."""
     reset_local_repository()
     client = TestClient(crud_app)
-    coord = _headers("coord-1", "t-1", "Coordinator")
-    client.post(
-        "/campaigns",
-        headers=coord,
-        json={
-            "name": "Demo",
-            "region": "Delhi",
-            "startDate": "2026-12-17",
-            "endDate": "2026-12-24",
-            "targetBeneficiaries": 500,
-            "seedDemo": True,
-        },
-    )
+    populate_test_campaign_fixture(get_repository(), tenant_id="t-1", campaign_id="camp-test-ops")
 
     ravi_hdrs = _headers("sub-ravi", "t-1", "Volunteer", volunteer_id="vol-ravi")
     ananya_hdrs = _headers("sub-ananya", "t-1", "Volunteer", volunteer_id="vol-ananya")
@@ -94,7 +71,7 @@ def test_cross_volunteer_reserved_bundle_steal_denied_and_expired_reclaimed():
         "/claims",
         headers={**ravi_hdrs, "Idempotency-Key": "res-ravi-1"},
         json={
-            "campaignId": "camp-delhi-2026",
+            "campaignId": "camp-test-ops",
             "bundleId": "bnd-002",
             "action": "RESERVE",
             "expectedVersion": 1,
@@ -108,7 +85,7 @@ def test_cross_volunteer_reserved_bundle_steal_denied_and_expired_reclaimed():
         "/claims",
         headers={**ananya_hdrs, "Idempotency-Key": "steal-ananya-1"},
         json={
-            "campaignId": "camp-delhi-2026",
+            "campaignId": "camp-test-ops",
             "bundleId": "bnd-002",
             "action": "CLAIM",
             "expectedVersion": 2,
@@ -120,7 +97,7 @@ def test_cross_volunteer_reserved_bundle_steal_denied_and_expired_reclaimed():
     # Simulate reservation expiry
     repo = get_repository()
     repo.update_item(
-        "TENANT#t-1#CAMP#camp-delhi-2026",
+        "TENANT#t-1#CAMP#camp-test-ops",
         "BUNDLE#bnd-002",
         updates={"reservationExpiresAtEpoch": 1},
     )
@@ -130,7 +107,7 @@ def test_cross_volunteer_reserved_bundle_steal_denied_and_expired_reclaimed():
         "/claims",
         headers={**ananya_hdrs, "Idempotency-Key": "reclaim-ananya-1"},
         json={
-            "campaignId": "camp-delhi-2026",
+            "campaignId": "camp-test-ops",
             "bundleId": "bnd-002",
             "action": "CLAIM",
             "expectedVersion": 2,
@@ -145,26 +122,14 @@ def test_claim_idempotency_replay_and_payload_mismatch_conflict():
     """Test F: Identical retry returns original response; changed body returns 409."""
     reset_local_repository()
     client = TestClient(crud_app)
-    coord = _headers("coord-1", "t-1", "Coordinator")
-    client.post(
-        "/campaigns",
-        headers=coord,
-        json={
-            "name": "Demo",
-            "region": "Delhi",
-            "startDate": "2026-12-17",
-            "endDate": "2026-12-24",
-            "targetBeneficiaries": 500,
-            "seedDemo": True,
-        },
-    )
+    populate_test_campaign_fixture(get_repository(), tenant_id="t-1", campaign_id="camp-test-ops")
 
     ravi_hdrs = _headers("sub-ravi", "t-1", "Volunteer", volunteer_id="vol-ravi")
     first = client.post(
         "/claims",
         headers={**ravi_hdrs, "Idempotency-Key": "idem-claim-001"},
         json={
-            "campaignId": "camp-delhi-2026",
+            "campaignId": "camp-test-ops",
             "bundleId": "bnd-003",
             "action": "CLAIM",
             "expectedVersion": 1,
@@ -178,7 +143,7 @@ def test_claim_idempotency_replay_and_payload_mismatch_conflict():
         "/claims",
         headers={**ravi_hdrs, "Idempotency-Key": "idem-claim-001"},
         json={
-            "campaignId": "camp-delhi-2026",
+            "campaignId": "camp-test-ops",
             "bundleId": "bnd-003",
             "action": "CLAIM",
             "expectedVersion": 1,
@@ -192,7 +157,7 @@ def test_claim_idempotency_replay_and_payload_mismatch_conflict():
         "/claims",
         headers={**ravi_hdrs, "Idempotency-Key": "idem-claim-001"},
         json={
-            "campaignId": "camp-delhi-2026",
+            "campaignId": "camp-test-ops",
             "bundleId": "bnd-004",
             "action": "CLAIM",
             "expectedVersion": 1,

@@ -3,7 +3,8 @@
 from fastapi.testclient import TestClient
 
 from backend.local_dev_app import app as combined_app
-from backend.shared.database import reset_local_repository
+from backend.shared.database import get_repository, reset_local_repository
+from tests.fixtures.sample_campaign import populate_test_campaign_fixture
 
 
 def test_all_24_literal_routes_present_and_live():
@@ -56,20 +57,9 @@ def test_combined_ui_flow_end_to_end():
     }
 
     assert client.get("/health").status_code == 200
-    assert client.post(
-        "/campaigns",
-        headers=hdrs,
-        json={
-            "name": "Delhi Winter Relief 2026",
-            "region": "Delhi NCR",
-            "startDate": "2026-12-17",
-            "endDate": "2026-12-24",
-            "targetBeneficiaries": 500,
-            "seedDemo": True,
-        },
-    ).status_code == 201
+    populate_test_campaign_fixture(get_repository(), tenant_id="t-ui", campaign_id="camp-test-ops")
 
-    plan = client.post("/plans/generate", headers=hdrs, json={"campaignId": "camp-delhi-2026"})
+    plan = client.post("/plans/generate", headers=hdrs, json={"campaignId": "camp-test-ops"})
     assert plan.status_code == 201
     pid = plan.json()["data"]["plan"]["planId"]
     vol = plan.json()["data"]["versionSnapshot"]["assignments"][0]["volunteer_id"]
@@ -78,7 +68,7 @@ def test_combined_ui_flow_end_to_end():
         f"/scenarios/{pid}/disruptions",
         headers={**hdrs, "Idempotency-Key": "ui-disr-1"},
         json={
-            "campaignId": "camp-delhi-2026",
+            "campaignId": "camp-test-ops",
             "eventType": "TRAIN_DELAY",
             "affectedEntityId": vol,
             "delayMinutes": 45,
@@ -89,14 +79,14 @@ def test_combined_ui_flow_end_to_end():
     assert disr.status_code == 202
     wf = disr.json()["data"]["workflow"]
     opts = client.get(
-        f"/recovery/{wf['recoveryRunId']}/options?campaignId=camp-delhi-2026&planId={pid}",
+        f"/recovery/{wf['recoveryRunId']}/options?campaignId=camp-test-ops&planId={pid}",
         headers=hdrs,
     ).json()["data"]["options"]
 
     ai_resp = client.post(
         "/assistant/message",
         headers=hdrs,
-        json={"campaignId": "camp-delhi-2026", "message": "What if Ravi cannot come?", "language": "en"},
+        json={"campaignId": "camp-test-ops", "message": "What if Ravi cannot come?", "language": "en"},
     )
     assert ai_resp.status_code == 200
     assert "WINTERWISE" in ai_resp.json()["data"]["reply"]
@@ -105,7 +95,7 @@ def test_combined_ui_flow_end_to_end():
         f"/approvals/{wf['approvalId']}/approve",
         headers=hdrs,
         json={
-            "campaignId": "camp-delhi-2026",
+            "campaignId": "camp-test-ops",
             "planId": pid,
             "selectedCandidateId": opts[0]["candidate_id"],
         },

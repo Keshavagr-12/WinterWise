@@ -477,11 +477,26 @@ _LOCAL_REPO_SINGLETON = LocalDynamoRepository()
 
 
 def get_repository() -> Repository:
-    """Return configured repository (LocalDynamoRepository in local mode, AWS in dynamodb mode)."""
+    """Return configured repository (DynamoDB required in production-like environments)."""
     cfg = get_settings()
+    if cfg.is_production_like and cfg.storage_backend != "dynamodb":
+        raise RuntimeError(
+            "WINTERWISE production-like environments must set WINTERWISE_STORAGE_BACKEND=dynamodb"
+        )
     if cfg.storage_backend == "dynamodb":
         return AwsDynamoRepository(table_name=cfg.core_table_name, region_name=cfg.aws_region)
     return _LOCAL_REPO_SINGLETON
+
+
+def repository_health_check(repo: Repository) -> dict[str, str]:
+    """Perform a non-mutating storage readiness probe."""
+    if isinstance(repo, LocalDynamoRepository):
+        return {"backend": "local_memory", "status": "HEALTHY_LOCAL"}
+    try:
+        repo.get_item("HEALTH#PROBE", "PING")
+        return {"backend": "dynamodb", "status": "HEALTHY"}
+    except Exception as exc:
+        return {"backend": "dynamodb", "status": f"UNAVAILABLE ({type(exc).__name__})"}
 
 
 def reset_local_repository() -> None:

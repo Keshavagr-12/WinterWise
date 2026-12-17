@@ -59,9 +59,8 @@ class CampaignCreateRequest(BaseModel):
     start_date: str = Field(alias="startDate")
     end_date: str = Field(alias="endDate")
     target_beneficiaries: int = Field(gt=0, alias="targetBeneficiaries")
-    seed_demo: bool = Field(default=False, alias="seedDemo")
 
-    model_config = {"populate_by_name": True}
+    model_config = {"populate_by_name": True, "extra": "forbid"}
 
 
 class ShelterCreateRequest(BaseModel):
@@ -148,8 +147,10 @@ class DisruptionCreateRequest(BaseModel):
     event_type: DisruptionEventType = Field(alias="eventType")
     affected_entity_id: str = Field(min_length=2, alias="affectedEntityId")
     severity: UrgencyLevel = UrgencyLevel.HIGH
-    delay_minutes: int = Field(ge=0, le=360, default=45, alias="delayMinutes")
-    source: Literal["SIMULATED"] = "SIMULATED"
+    delay_minutes: int = Field(ge=0, le=720, default=45, alias="delayMinutes")
+    source: Literal["OPERATOR_REPORTED", "RAILWAY_LIVE", "WHAT_IF_SIMULATION", "SIMULATED"] = (
+        "OPERATOR_REPORTED"
+    )
     trigger_live_recovery: bool = Field(default=False, alias="triggerLiveRecovery")
 
     model_config = {"populate_by_name": True}
