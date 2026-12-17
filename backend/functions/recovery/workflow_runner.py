@@ -226,6 +226,7 @@ def _advance_from_load_state(
             "feasibleCandidateIds": ctx_state["verification"]["feasibleCandidateIds"],
             "ttlSeconds": 3600,
             "correlationId": ctx_state["correlationId"],
+            "initiatorSub": ctx_state.get("initiatorSub", ""),
             "taskToken": task_token,
         },
     )
@@ -245,6 +246,7 @@ def start_recovery_workflow(
     plan_id: str,
     disruption_id: str,
     correlation_id: str,
+    initiator_sub: str = "",
 ) -> dict[str, Any]:
     """Start Step Functions workflow (AWS StartExecution in aws mode, local state machine in local mode)."""
     settings = get_settings()
@@ -263,6 +265,7 @@ def start_recovery_workflow(
                     "planId": plan_id,
                     "disruptionId": disruption_id,
                     "correlationId": correlation_id,
+                    "initiatorSub": initiator_sub,
                 }
             ),
         )
@@ -276,6 +279,7 @@ def start_recovery_workflow(
         "planId": plan_id,
         "disruptionId": disruption_id,
         "correlationId": correlation_id,
+        "initiatorSub": initiator_sub,
         "revalidationAttempt": 0,
         "status": "RUNNING",
     }

@@ -5,7 +5,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Query, Request
 
 from backend.functions.audit.router import record_audit_event
-from backend.shared.auth import AuthContext, require_roles
+from backend.shared.auth import AuthContext, Permission, require_permission
 from backend.shared.database import Repository, get_repository
 from backend.shared.errors import get_request_id, success_response
 from backend.shared.security import authorize_campaign_access
@@ -18,7 +18,7 @@ router = APIRouter(tags=["Volunteers"])
 def create_volunteer(
     request: Request,
     payload: VolunteerCreateRequest,
-    ctx: AuthContext = Depends(require_roles("Coordinator")),
+    ctx: AuthContext = Depends(require_permission(Permission.VOLUNTEER_MANAGE)),
     repo: Repository = Depends(get_repository),
 ):
     """Register a volunteer within an authorized campaign."""
@@ -74,7 +74,7 @@ def create_volunteer(
 def list_volunteers(
     request: Request,
     campaignId: str = Query(min_length=2),
-    ctx: AuthContext = Depends(require_roles("Coordinator", "Volunteer", "Auditor")),
+    ctx: AuthContext = Depends(require_permission(Permission.CAMPAIGN_READ)),
     repo: Repository = Depends(get_repository),
 ):
     """List volunteers in the campaign."""

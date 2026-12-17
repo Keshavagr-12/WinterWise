@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     cognito_user_pool_id: str = Field(default="", alias="COGNITO_USER_POOL_ID")
     cognito_client_id: str = Field(default="", alias="COGNITO_CLIENT_ID")
     jwks_cache_ttl_seconds: int = Field(default=3600, alias="JWKS_CACHE_TTL_SECONDS")
+    require_separation_of_duties: bool = Field(
+        default=False, alias="REQUIRE_SEPARATION_OF_DUTIES"
+    )
 
     # Bedrock AI Assistant
     bedrock_enabled: bool = Field(default=False, alias="BEDROCK_ENABLED")

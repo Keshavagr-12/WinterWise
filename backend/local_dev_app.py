@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.functions.approvals.router import router as approvals_router
 from backend.functions.assistant_app import post_assistant_message
 from backend.functions.audit.router import router as audit_router
+from backend.functions.auth.router import router as auth_router
 from backend.functions.campaigns.router import router as campaigns_router
 from backend.functions.claims.router import router as claims_router
 from backend.functions.crud_app import health_check
@@ -40,6 +41,7 @@ app.add_middleware(
 app.add_api_route("/health", health_check, methods=["GET"], tags=["Health"])
 app.add_api_route("/assistant/message", post_assistant_message, methods=["POST"], tags=["Assistant"])
 for router in (
+    auth_router,
     campaigns_router,
     shelters_router,
     volunteers_router,

@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Header, Request
 
 from backend.functions.audit.router import build_audit_item
-from backend.shared.auth import AuthContext, require_roles
+from backend.shared.auth import AuthContext, Permission, require_permission
 from backend.shared.config import Settings, get_settings
 from backend.shared.database import (
     Repository,
@@ -151,7 +151,7 @@ def claim_or_transition_bundle(
     request: Request,
     payload: ClaimRequest,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-    ctx: AuthContext = Depends(require_roles("Coordinator", "Volunteer")),
+    ctx: AuthContext = Depends(require_permission(Permission.CLAIM_BUNDLE)),
     repo: Repository = Depends(get_repository),
     settings: Settings = Depends(get_settings),
 ):

@@ -4,6 +4,7 @@ from fastapi import Depends, FastAPI, Request
 from mangum import Mangum
 
 from backend.functions.audit.router import router as audit_router
+from backend.functions.auth.router import router as auth_router
 from backend.functions.campaigns.router import router as campaigns_router
 from backend.functions.claims.router import router as claims_router
 from backend.functions.inventory.router import router as inventory_router
@@ -55,6 +56,7 @@ def health_check(request: Request, settings: Settings = Depends(get_settings)):
     )
 
 
+app.include_router(auth_router)
 app.include_router(campaigns_router)
 app.include_router(shelters_router)
 app.include_router(volunteers_router)

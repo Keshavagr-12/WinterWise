@@ -52,6 +52,7 @@ def register_pending_approval(repo: Repository, event: dict[str, Any]) -> dict[s
         "tenantId": tenant_id,
         "sourceVersion": source_version,
         "allowedCandidateIds": feasible_cands,
+        "initiatorSub": event.get("initiatorSub") or event.get("actorSub") or "",
         "status": "PENDING",
         "taskToken": task_token,
         "tokenHash": token_hash,

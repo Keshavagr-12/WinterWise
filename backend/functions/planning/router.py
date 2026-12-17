@@ -10,7 +10,7 @@ from backend.functions.planning.problem_builder import (
     build_problem_from_records,
     load_campaign_records,
 )
-from backend.shared.auth import AuthContext, require_roles
+from backend.shared.auth import AuthContext, Permission, require_permission
 from backend.shared.database import Repository, TxOperation, get_repository
 from backend.shared.errors import (
     NotFoundError,
@@ -30,7 +30,7 @@ router = APIRouter(tags=["Planning"])
 def generate_initial_plan(
     request: Request,
     payload: PlanGenerateRequest,
-    ctx: AuthContext = Depends(require_roles("Coordinator")),
+    ctx: AuthContext = Depends(require_permission(Permission.PLAN_GENERATE)),
     repo: Repository = Depends(get_repository),
 ):
     """Run OR-Tools initial distribution planner + Independent Verifier and persist Plan v1."""
@@ -190,7 +190,7 @@ def get_plan(
     request: Request,
     plan_id: str,
     campaignId: str = Query(min_length=2),
-    ctx: AuthContext = Depends(require_roles("Coordinator", "Volunteer", "Auditor")),
+    ctx: AuthContext = Depends(require_permission(Permission.CAMPAIGN_READ)),
     repo: Repository = Depends(get_repository),
 ):
     """Return active operational plan, derived Digital Twin, disruptions, and pending approval."""

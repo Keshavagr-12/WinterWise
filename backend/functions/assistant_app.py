@@ -4,7 +4,7 @@ from fastapi import Depends, FastAPI, Request
 from mangum import Mangum
 
 from ai.agent.assistant import run_assistant_turn
-from backend.shared.auth import AuthContext, require_roles
+from backend.shared.auth import AuthContext, Permission, require_permission
 from backend.shared.database import Repository, get_repository
 from backend.shared.errors import get_request_id, register_exception_handlers, success_response
 from backend.shared.middleware import register_security_middleware
@@ -19,7 +19,7 @@ register_security_middleware(app)
 def post_assistant_message(
     request: Request,
     payload: AssistantMessageRequest,
-    ctx: AuthContext = Depends(require_roles("Coordinator", "Volunteer", "Auditor")),
+    ctx: AuthContext = Depends(require_permission(Permission.AI_ASSISTANT_USE)),
     repo: Repository = Depends(get_repository),
 ):
     """Invoke bilingual EN/HI Strands/Bedrock assistant with 9 strictly authorized tools."""

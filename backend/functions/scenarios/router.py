@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Header, Request
 from backend.functions.audit.router import record_audit_event
 from backend.functions.planning.problem_builder import load_campaign_records
 from backend.functions.recovery.workflow_runner import start_recovery_workflow
-from backend.shared.auth import AuthContext, require_roles
+from backend.shared.auth import AuthContext, Permission, require_permission
 from backend.shared.database import Repository, get_repository
 from backend.shared.errors import (
     ConflictError,
@@ -37,7 +37,7 @@ router = APIRouter(tags=["Scenarios & Disruptions"])
 def create_scenario(
     request: Request,
     payload: ScenarioCreateRequest,
-    ctx: AuthContext = Depends(require_roles("Coordinator")),
+    ctx: AuthContext = Depends(require_permission(Permission.SCENARIO_SIMULATE)),
     repo: Repository = Depends(get_repository),
 ):
     """Create an isolated Break My Plan scenario referencing a plan version."""
@@ -96,7 +96,7 @@ def add_disruption(
     scenario_id: str,
     payload: DisruptionCreateRequest,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-    ctx: AuthContext = Depends(require_roles("Coordinator")),
+    ctx: AuthContext = Depends(require_permission(Permission.DISRUPTION_REPORT)),
     repo: Repository = Depends(get_repository),
 ):
     """
@@ -206,6 +206,7 @@ def add_disruption(
             plan_id=base_plan_id,
             disruption_id=disr_id,
             correlation_id=req_id,
+            initiator_sub=ctx.sub,
         )
 
     resp_data = {
@@ -247,7 +248,7 @@ def simulate_scenario(
     request: Request,
     scenario_id: str,
     payload: ScenarioSimulateRequest,
-    ctx: AuthContext = Depends(require_roles("Coordinator")),
+    ctx: AuthContext = Depends(require_permission(Permission.SCENARIO_SIMULATE)),
     repo: Repository = Depends(get_repository),
 ):
     """Execute isolated Break My Plan simulation without mutating live operational state."""

@@ -5,7 +5,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Query, Request
 
 from backend.functions.audit.router import record_audit_event
-from backend.shared.auth import AuthContext, require_roles
+from backend.shared.auth import AuthContext, Permission, require_permission
 from backend.shared.database import Repository, get_repository
 from backend.shared.errors import get_request_id, success_response
 from backend.shared.security import authorize_campaign_access
@@ -23,7 +23,7 @@ router = APIRouter(tags=["Shelters"])
 def create_shelter(
     request: Request,
     payload: ShelterCreateRequest,
-    ctx: AuthContext = Depends(require_roles("Coordinator")),
+    ctx: AuthContext = Depends(require_permission(Permission.SHELTER_MANAGE)),
     repo: Repository = Depends(get_repository),
 ):
     """Register a shelter within an authorized campaign."""
@@ -89,7 +89,7 @@ def create_shelter(
 def list_shelters(
     request: Request,
     campaignId: str = Query(min_length=2),
-    ctx: AuthContext = Depends(require_roles("Coordinator", "Volunteer", "Auditor")),
+    ctx: AuthContext = Depends(require_permission(Permission.CAMPAIGN_READ)),
     repo: Repository = Depends(get_repository),
 ):
     """List campaign shelters sorted by priorityScore descending."""

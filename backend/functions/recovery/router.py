@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from backend.functions.planning.load_state import load_operational_state
 from backend.functions.recovery.workflow_runner import _run_recovery_step, _run_verifier_step
-from backend.shared.auth import AuthContext, require_roles
+from backend.shared.auth import AuthContext, Permission, require_permission
 from backend.shared.database import Repository, get_repository
 from backend.shared.errors import NotFoundError, get_request_id, success_response
 from backend.shared.security import authorize_campaign_access
@@ -19,7 +19,7 @@ router = APIRouter(tags=["Recovery & Verification"])
 def generate_recovery(
     request: Request,
     payload: RecoveryGenerateRequest,
-    ctx: AuthContext = Depends(require_roles("Coordinator")),
+    ctx: AuthContext = Depends(require_permission(Permission.RECOVERY_GENERATE)),
     repo: Repository = Depends(get_repository),
 ):
     """Generate minimum-change recovery candidates and independently verify them."""
@@ -49,7 +49,7 @@ def get_recovery_options(
     recovery_id: str,
     campaignId: str = Query(min_length=2),
     planId: str = Query(min_length=2),
-    ctx: AuthContext = Depends(require_roles("Coordinator", "Volunteer", "Auditor")),
+    ctx: AuthContext = Depends(require_permission(Permission.CAMPAIGN_READ)),
     repo: Repository = Depends(get_repository),
 ):
     """Fetch recovery candidates and their Independent Verification reports."""
@@ -76,7 +76,7 @@ def verify_recovery_candidate(
     request: Request,
     recovery_id: str,
     payload: RecoveryVerifyRequest,
-    ctx: AuthContext = Depends(require_roles("Coordinator")),
+    ctx: AuthContext = Depends(require_permission(Permission.RECOVERY_GENERATE)),
     repo: Repository = Depends(get_repository),
 ):
     """Run or fetch Independent Verifier check on a specific recovery candidate."""

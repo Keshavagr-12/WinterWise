@@ -5,7 +5,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Query, Request
 
 from backend.functions.audit.router import record_audit_event
-from backend.shared.auth import AuthContext, require_roles
+from backend.shared.auth import AuthContext, Permission, require_permission
 from backend.shared.database import Repository, get_repository
 from backend.shared.errors import get_request_id, success_response
 from backend.shared.security import authorize_campaign_access
@@ -18,7 +18,7 @@ router = APIRouter(tags=["Campaigns"])
 def create_campaign(
     request: Request,
     payload: CampaignCreateRequest,
-    ctx: AuthContext = Depends(require_roles("Coordinator")),
+    ctx: AuthContext = Depends(require_permission(Permission.CAMPAIGN_CREATE)),
     repo: Repository = Depends(get_repository),
 ):
     """Create a genuine empty operational campaign (real entities are onboarded separately)."""
@@ -74,7 +74,7 @@ def list_campaigns(
     status: str = Query(default="ACTIVE"),
     cursor: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
-    ctx: AuthContext = Depends(require_roles("Coordinator", "Volunteer", "Auditor")),
+    ctx: AuthContext = Depends(require_permission(Permission.CAMPAIGN_READ)),
     repo: Repository = Depends(get_repository),
 ):
     """List tenant campaigns filtered by status via GSI1."""
@@ -96,7 +96,7 @@ def list_campaigns(
 def get_campaign_details(
     request: Request,
     campaign_id: str,
-    ctx: AuthContext = Depends(require_roles("Coordinator", "Volunteer", "Auditor")),
+    ctx: AuthContext = Depends(require_permission(Permission.CAMPAIGN_READ)),
     repo: Repository = Depends(get_repository),
 ):
     """Get campaign details and live operational KPIs."""

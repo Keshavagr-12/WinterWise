@@ -1,10 +1,11 @@
-"""Authorization helpers enforcing tenant, campaign, and volunteer ownership."""
+"""Centralized authorization helpers: tenant isolation, resource ownership, and separation of duties."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from backend.shared.auth import AuthContext
+from backend.shared.auth import AuthContext, Permission, Role
+from backend.shared.config import Settings, get_settings
 from backend.shared.database import Repository
 from backend.shared.errors import ForbiddenError, NotFoundError
 
@@ -24,6 +25,53 @@ def authorize_campaign_access(
     return campaign
 
 
+def authorize_facility_scope(ctx: AuthContext, facility_id: str) -> None:
+    """
+    If caller is scoped to specific shelters or collection centres (SHELTER_MANAGER /
+    COLLECTION_CENTRE_MANAGER with custom:facilityScopes), deny access outside assigned IDs.
+    """
+    if ctx.is_admin_or_coordinator:
+        return
+    if (
+        Role.SHELTER_MANAGER.value in ctx.roles
+        or Role.COLLECTION_CENTRE_MANAGER.value in ctx.roles
+    ) and ctx.facility_scope_ids:
+        if facility_id not in ctx.facility_scope_ids:
+            raise ForbiddenError(
+                f"Access denied: facility '{facility_id}' is outside your assigned operational scope"
+            )
+
+
+def enforce_separation_of_duties(
+    ctx: AuthContext,
+    initiator_sub: str | None,
+    settings: Settings | None = None,
+    campaign: dict[str, Any] | None = None,
+) -> None:
+    """
+    Prevent self-approval of recovery actions when separation-of-duties policy is active
+    (always active in staging/prod/aws, when REQUIRE_SEPARATION_OF_DUTIES=true, or per-campaign).
+    """
+    cfg = settings or get_settings()
+    policy_active = (
+        cfg.is_production_like
+        or cfg.require_separation_of_duties
+        or bool((campaign or {}).get("requireSeparationOfDuties"))
+    )
+    if policy_active and initiator_sub and initiator_sub == ctx.sub:
+        if Role.SUPER_ADMIN.value not in ctx.roles:
+            raise ForbiddenError(
+                "Separation of duties violation: initiator cannot approve their own recovery action",
+                code="SEPARATION_OF_DUTIES_VIOLATION",
+            )
+
+
+def require_authorizer_permission(ctx: AuthContext, permission: Permission) -> None:
+    """Programmatic permission check outside FastAPI Depends."""
+    if not ctx.has_permission(permission):
+        raise ForbiddenError(f"Permission required: {permission.value}")
+
+
 def resolve_volunteer_actor(
     repo: Repository,
     ctx: AuthContext,
@@ -31,11 +79,18 @@ def resolve_volunteer_actor(
     requested_volunteer_id: str | None,
 ) -> str:
     """
-    Bind Volunteer callers strictly to their server-side volunteerId.
-    Coordinators may specify a target volunteerId that exists in the campaign.
+    Bind VOLUNTEER callers strictly to their server-side volunteerId.
+    Authorized coordinators/managers may act on a valid campaign volunteer.
     """
     pk = f"TENANT#{ctx.tenant_id}#CAMP#{campaign_id}"
-    if "Coordinator" in ctx.roles:
+    if ctx.has_any_role(
+        (
+            Role.SUPER_ADMIN.value,
+            Role.OPERATIONS_ADMIN.value,
+            Role.LOGISTICS_MANAGER.value,
+            Role.VOLUNTEER_COORDINATOR.value,
+        )
+    ):
         target_vid = requested_volunteer_id or ctx.volunteer_id
         if not target_vid:
             raise ForbiddenError("Volunteer ID is required")
@@ -44,7 +99,6 @@ def resolve_volunteer_actor(
             raise NotFoundError(f"Volunteer '{target_vid}' not found in campaign")
         return target_vid
 
-    # Volunteer caller: resolve server-side from JWT volunteer_id or sub mapping
     resolved_vid = ctx.volunteer_id
     if not resolved_vid:
         vols, _ = repo.query(

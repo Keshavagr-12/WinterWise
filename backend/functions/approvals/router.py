@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 
 from backend.functions.recovery.workflow_runner import resume_local_after_approval
-from backend.shared.auth import AuthContext, require_roles
+from backend.shared.auth import AuthContext, Permission, require_permission
 from backend.shared.config import get_settings
 from backend.shared.database import ConditionalCheckFailedError, Repository, get_repository
 from backend.shared.errors import (
@@ -20,7 +20,7 @@ from backend.shared.errors import (
     get_request_id,
     success_response,
 )
-from backend.shared.security import authorize_campaign_access
+from backend.shared.security import authorize_campaign_access, enforce_separation_of_duties
 from backend.shared.validation import (
     ApprovalApproveRequest,
     ApprovalRejectRequest,
@@ -81,14 +81,20 @@ def approve_recovery(
     request: Request,
     approval_id: str,
     payload: ApprovalApproveRequest,
-    ctx: AuthContext = Depends(require_roles("Coordinator")),
+    ctx: AuthContext = Depends(require_permission(Permission.RECOVERY_APPROVE)),
     repo: Repository = Depends(get_repository),
 ):
     """Approve a verified recovery candidate atomically and trigger Step Functions resume."""
-    authorize_campaign_access(repo, ctx, payload.campaign_id)
+    campaign = authorize_campaign_access(repo, ctx, payload.campaign_id)
     req_id = get_request_id(request)
     pk_plan, sk, appr = _lookup_approval(
         repo, ctx.tenant_id, approval_id, payload.campaign_id, payload.plan_id
+    )
+    enforce_separation_of_duties(
+        ctx,
+        initiator_sub=appr.get("initiatorSub"),
+        settings=get_settings(),
+        campaign=campaign,
     )
 
     now_epoch = int(time.time())
@@ -169,7 +175,7 @@ def reject_recovery(
     request: Request,
     approval_id: str,
     payload: ApprovalRejectRequest,
-    ctx: AuthContext = Depends(require_roles("Coordinator")),
+    ctx: AuthContext = Depends(require_permission(Permission.RECOVERY_APPROVE)),
     repo: Repository = Depends(get_repository),
 ):
     """Reject recovery options atomically with rationale; zero operational state mutation."""
