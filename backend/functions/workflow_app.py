@@ -1,0 +1,11 @@
+"""FastAPI + Mangum entrypoint for WorkflowApiFunction (11 literal routes)."""
+
+from fastapi import FastAPI
+from mangum import Mangum
+
+from backend.shared.errors import register_exception_handlers
+
+app = FastAPI(title="WINTERWISE Planning & Recovery Workflow API", version="0.1.0")
+register_exception_handlers(app)
+
+lambda_handler = Mangum(app)

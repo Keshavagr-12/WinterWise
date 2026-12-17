@@ -1,0 +1,18 @@
+[project]
+name = "winterwise"
+version = "0.1.0"
+description = "WINTERWISE Self-Repairing Humanitarian Logistics Intelligence Platform"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests", "optimizer/tests", "ai/tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+ignore = ["B008"]
