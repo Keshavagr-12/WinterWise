@@ -6,7 +6,7 @@ requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-testpaths = ["tests", "optimizer/tests", "ai/tests"]
+testpaths = ["tests", "optimizer/tests", "ai/tests", "railway/tests"]
 addopts = "-q"
 
 [tool.ruff]

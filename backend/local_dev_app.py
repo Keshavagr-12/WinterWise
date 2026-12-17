@@ -20,6 +20,7 @@ from backend.functions.volunteers.router import router as volunteers_router
 from backend.shared.config import get_settings
 from backend.shared.errors import register_exception_handlers
 from backend.shared.middleware import register_security_middleware
+from railway.api.router import router as railway_router
 
 app = FastAPI(title="WINTERWISE Combined Operational API", version="1.0.0")
 register_exception_handlers(app)
@@ -53,5 +54,6 @@ for router in (
     impact_router,
     recovery_router,
     approvals_router,
+    railway_router,
 ):
     app.include_router(router)
