@@ -1,0 +1,504 @@
+{
+  "Comment": "WINTERWISE Durable Recovery State Machine (13 Conceptual Steps + Bounded Stale-State & Safe Failure Handling)",
+  "StartAt": "InitializeWorkflowContext",
+  "States": {
+    "InitializeWorkflowContext": {
+      "Type": "Pass",
+      "Parameters": {
+        "tenantId.$": "$.tenantId",
+        "campaignId.$": "$.campaignId",
+        "planId.$": "$.planId",
+        "disruptionId.$": "$.disruptionId",
+        "correlationId.$": "$.correlationId",
+        "revalidationAttempt": 0
+      },
+      "Next": "LoadOperationalState"
+    },
+    "LoadOperationalState": {
+      "Type": "Task",
+      "Resource": "${LoadStateArn}",
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.workflowError",
+          "Next": "RecordWorkflowFailure"
+        }
+      ],
+      "ResultPath": "$.operationalState",
+      "Next": "AnalyzeRippleImpact"
+    },
+    "AnalyzeRippleImpact": {
+      "Type": "Task",
+      "Resource": "${RippleImpactArn}",
+      "Parameters": {
+        "tenantId.$": "$.tenantId",
+        "campaignId.$": "$.campaignId",
+        "planId.$": "$.planId",
+        "disruptionId.$": "$.disruptionId",
+        "correlationId.$": "$.correlationId",
+        "sourceVersion.$": "$.operationalState.sourceVersion",
+        "operationalState.$": "$.operationalState"
+      },
+      "TimeoutSeconds": 60,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.workflowError",
+          "Next": "RecordWorkflowFailure"
+        }
+      ],
+      "ResultPath": "$.ripple",
+      "Next": "GenerateRecoveryOptions"
+    },
+    "GenerateRecoveryOptions": {
+      "Type": "Task",
+      "Resource": "${OptimizerArn}",
+      "Parameters": {
+        "mode": "RECOVERY",
+        "tenantId.$": "$.tenantId",
+        "campaignId.$": "$.campaignId",
+        "planId.$": "$.planId",
+        "disruptionId.$": "$.disruptionId",
+        "correlationId.$": "$.correlationId",
+        "sourceVersion.$": "$.operationalState.sourceVersion",
+        "revalidationAttempt.$": "$.revalidationAttempt",
+        "ripple.$": "$.ripple"
+      },
+      "TimeoutSeconds": 90,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.workflowError",
+          "Next": "RecordWorkflowFailure"
+        }
+      ],
+      "ResultPath": "$.recovery",
+      "Next": "IndependentVerification"
+    },
+    "IndependentVerification": {
+      "Type": "Task",
+      "Resource": "${VerifierArn}",
+      "Parameters": {
+        "tenantId.$": "$.tenantId",
+        "campaignId.$": "$.campaignId",
+        "planId.$": "$.planId",
+        "sourceVersion.$": "$.operationalState.sourceVersion",
+        "recoveryRunId.$": "$.recovery.recoveryRunId",
+        "candidateIds.$": "$.recovery.candidateIds",
+        "correlationId.$": "$.correlationId"
+      },
+      "TimeoutSeconds": 60,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.workflowError",
+          "Next": "RecordWorkflowFailure"
+        }
+      ],
+      "ResultPath": "$.verification",
+      "Next": "AnyFeasiblePlan"
+    },
+    "AnyFeasiblePlan": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.verification.feasibleCount",
+          "NumericGreaterThan": 0,
+          "Next": "HumanApprovalTask"
+        }
+      ],
+      "Default": "EscalateToCoordinator"
+    },
+    "EscalateToCoordinator": {
+      "Type": "Task",
+      "Resource": "${NotificationArn}",
+      "Parameters": {
+        "notificationType": "RECOVERY_INFEASIBLE_ESCALATION",
+        "tenantId.$": "$.tenantId",
+        "campaignId.$": "$.campaignId",
+        "planId.$": "$.planId",
+        "disruptionId.$": "$.disruptionId",
+        "recoveryRunId.$": "$.recovery.recoveryRunId",
+        "diagnostics.$": "$.recovery.infeasibilityDiagnostics",
+        "correlationId.$": "$.correlationId"
+      },
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.workflowError",
+          "Next": "RecordNotificationFailure"
+        }
+      ],
+      "End": true
+    },
+    "HumanApprovalTask": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "${ApprovalGateArn}",
+        "Payload": {
+          "tenantId.$": "$.tenantId",
+          "campaignId.$": "$.campaignId",
+          "planId.$": "$.planId",
+          "disruptionId.$": "$.disruptionId",
+          "recoveryRunId.$": "$.recovery.recoveryRunId",
+          "sourceVersion.$": "$.operationalState.sourceVersion",
+          "feasibleCandidateIds.$": "$.verification.feasibleCandidateIds",
+          "ttlSeconds": 3600,
+          "correlationId.$": "$.correlationId",
+          "taskToken.$": "$$.Task.Token"
+        }
+      },
+      "TimeoutSeconds": 3600,
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["HumanRejected", "States.Timeout"],
+          "ResultPath": "$.rejection",
+          "Next": "RecordRejection"
+        },
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.workflowError",
+          "Next": "RecordWorkflowFailure"
+        }
+      ],
+      "ResultPath": "$.approval",
+      "Next": "RevalidateStateVersion"
+    },
+    "RecordRejection": {
+      "Type": "Task",
+      "Resource": "${AuditArchiverArn}",
+      "Parameters": {
+        "eventType": "RecoveryRejectedOrExpired",
+        "tenantId.$": "$.tenantId",
+        "campaignId.$": "$.campaignId",
+        "planId.$": "$.planId",
+        "recoveryRunId.$": "$.recovery.recoveryRunId",
+        "rejection.$": "$.rejection",
+        "correlationId.$": "$.correlationId"
+      },
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.workflowError",
+          "Next": "RecordWorkflowFailure"
+        }
+      ],
+      "End": true
+    },
+    "RevalidateStateVersion": {
+      "Type": "Task",
+      "Resource": "${RevalidateArn}",
+      "Parameters": {
+        "tenantId.$": "$.tenantId",
+        "campaignId.$": "$.campaignId",
+        "planId.$": "$.planId",
+        "capturedSourceVersion.$": "$.operationalState.sourceVersion",
+        "selectedCandidateId.$": "$.approval.selectedCandidateId",
+        "approvalId.$": "$.approval.approvalId"
+      },
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.workflowError",
+          "Next": "RecordWorkflowFailure"
+        }
+      ],
+      "ResultPath": "$.revalidation",
+      "Next": "StateStillValid"
+    },
+    "StateStillValid": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.revalidation.isValid",
+          "BooleanEquals": true,
+          "Next": "ApplyRecovery"
+        }
+      ],
+      "Default": "CheckRevalidationBudget"
+    },
+    "ApplyRecovery": {
+      "Type": "Task",
+      "Resource": "${PlanApplyArn}",
+      "Parameters": {
+        "tenantId.$": "$.tenantId",
+        "campaignId.$": "$.campaignId",
+        "planId.$": "$.planId",
+        "disruptionId.$": "$.disruptionId",
+        "recoveryRunId.$": "$.recovery.recoveryRunId",
+        "expectedSourceVersion.$": "$.operationalState.sourceVersion",
+        "selectedCandidateId.$": "$.approval.selectedCandidateId",
+        "approvalId.$": "$.approval.approvalId",
+        "coordinatorSub.$": "$.approval.coordinatorSub",
+        "correlationId.$": "$.correlationId"
+      },
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 1,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["VersionConflict", "VerificationInvalid"],
+          "ResultPath": "$.revalidation",
+          "Next": "CheckRevalidationBudget"
+        },
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.workflowError",
+          "Next": "RecordWorkflowFailure"
+        }
+      ],
+      "ResultPath": "$.applied",
+      "Next": "UpdateAuditAndReplay"
+    },
+    "CheckRevalidationBudget": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.revalidationAttempt",
+          "NumericLessThan": 3,
+          "Next": "IncrementRevalidationAttempt"
+        }
+      ],
+      "Default": "EscalateStaleLimitReached"
+    },
+    "IncrementRevalidationAttempt": {
+      "Type": "Pass",
+      "Parameters": {
+        "tenantId.$": "$.tenantId",
+        "campaignId.$": "$.campaignId",
+        "planId.$": "$.planId",
+        "disruptionId.$": "$.disruptionId",
+        "correlationId.$": "$.correlationId",
+        "revalidationAttempt.$": "States.MathAdd($.revalidationAttempt, 1)"
+      },
+      "Next": "LoadOperationalState"
+    },
+    "EscalateStaleLimitReached": {
+      "Type": "Task",
+      "Resource": "${NotificationArn}",
+      "Parameters": {
+        "notificationType": "STALE_STATE_ESCALATION",
+        "tenantId.$": "$.tenantId",
+        "campaignId.$": "$.campaignId",
+        "planId.$": "$.planId",
+        "disruptionId.$": "$.disruptionId",
+        "revalidationAttempt.$": "$.revalidationAttempt",
+        "correlationId.$": "$.correlationId"
+      },
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.workflowError",
+          "Next": "RecordNotificationFailure"
+        }
+      ],
+      "End": true
+    },
+    "UpdateAuditAndReplay": {
+      "Type": "Task",
+      "Resource": "${OutboxRelayArn}",
+      "Parameters": {
+        "mode": "FLUSH_SINGLE_PLAN",
+        "tenantId.$": "$.tenantId",
+        "campaignId.$": "$.campaignId",
+        "planId.$": "$.planId",
+        "outboxId.$": "$.applied.outboxId",
+        "correlationId.$": "$.correlationId"
+      },
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.snapshotWarning",
+          "Next": "NotifyStakeholders"
+        }
+      ],
+      "ResultPath": "$.outbox",
+      "Next": "NotifyStakeholders"
+    },
+    "NotifyStakeholders": {
+      "Type": "Task",
+      "Resource": "${NotificationArn}",
+      "Parameters": {
+        "notificationType": "PLAN_APPLIED",
+        "tenantId.$": "$.tenantId",
+        "campaignId.$": "$.campaignId",
+        "planId.$": "$.planId",
+        "targetVersion.$": "$.applied.appliedVersion",
+        "correlationId.$": "$.correlationId"
+      },
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.workflowError",
+          "Next": "RecordNotificationFailure"
+        }
+      ],
+      "End": true
+    },
+    "RecordNotificationFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::events:putEvents",
+      "Parameters": {
+        "Entries": [
+          {
+            "EventBusName": "${EventBusName}",
+            "Source": "winterwise.workflow",
+            "DetailType": "NotificationDeliveryFailed",
+            "Detail": {
+              "tenantId.$": "$.tenantId",
+              "campaignId.$": "$.campaignId",
+              "planId.$": "$.planId",
+              "correlationId.$": "$.correlationId",
+              "error.$": "$.workflowError.Error"
+            }
+          }
+        ]
+      },
+      "End": true
+    },
+    "RecordWorkflowFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::events:putEvents",
+      "Parameters": {
+        "Entries": [
+          {
+            "EventBusName": "${EventBusName}",
+            "Source": "winterwise.workflow",
+            "DetailType": "RecoveryWorkflowFailed",
+            "Detail": {
+              "tenantId.$": "$.tenantId",
+              "campaignId.$": "$.campaignId",
+              "planId.$": "$.planId",
+              "disruptionId.$": "$.disruptionId",
+              "correlationId.$": "$.correlationId",
+              "error.$": "$.workflowError.Error"
+            }
+          }
+        ]
+      },
+      "End": true
+    }
+  }
+}

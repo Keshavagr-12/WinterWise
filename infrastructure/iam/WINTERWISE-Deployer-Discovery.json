@@ -1,0 +1,63 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ScopedWinterWiseReads",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:DescribeStacks",
+        "cloudformation:DescribeStackEvents",
+        "cloudformation:DescribeStackResources",
+        "cloudformation:GetTemplate",
+        "s3:GetObject",
+        "s3:ListBucket",
+        "lambda:GetFunction",
+        "dynamodb:DescribeTable",
+        "events:DescribeEventBus",
+        "events:DescribeRule",
+        "states:DescribeStateMachine",
+        "logs:DescribeLogStreams",
+        "logs:FilterLogEvents",
+        "ecr:DescribeRepositories",
+        "ecr:DescribeImages"
+      ],
+      "Resource": [
+        "arn:aws:cloudformation:ap-south-1:618048991020:stack/winterwise-*/*",
+        "arn:aws:cloudformation:ap-south-1:618048991020:stack/aws-sam-cli-managed-default/*",
+        "arn:aws:s3:::winterwise-*",
+        "arn:aws:s3:::winterwise-*/*",
+        "arn:aws:s3:::aws-sam-cli-managed-default-*",
+        "arn:aws:s3:::aws-sam-cli-managed-default-*/*",
+        "arn:aws:lambda:ap-south-1:618048991020:function:winterwise-*",
+        "arn:aws:dynamodb:ap-south-1:618048991020:table/winterwise-*",
+        "arn:aws:events:ap-south-1:618048991020:event-bus/winterwise-*",
+        "arn:aws:events:ap-south-1:618048991020:rule/winterwise-*/*",
+        "arn:aws:states:ap-south-1:618048991020:stateMachine:winterwise-*",
+        "arn:aws:logs:ap-south-1:618048991020:log-group:/aws/lambda/winterwise-*",
+        "arn:aws:logs:ap-south-1:618048991020:log-group:/aws/vendedlogs/states/winterwise-*",
+        "arn:aws:ecr:ap-south-1:618048991020:repository/winterwise-*"
+      ]
+    },
+    {
+      "Sid": "UnavoidableAccountListDiscovery",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:ListStacks",
+        "cloudformation:ValidateTemplate",
+        "s3:ListAllMyBuckets",
+        "lambda:ListFunctions",
+        "dynamodb:ListTables",
+        "states:ListStateMachines",
+        "cognito-idp:ListUserPools",
+        "sns:ListTopics",
+        "logs:DescribeLogGroups",
+        "events:ListRules",
+        "events:ListEventBuses",
+        "bedrock:ListFoundationModels",
+        "bedrock:ListInferenceProfiles",
+        "ecr:GetAuthorizationToken"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

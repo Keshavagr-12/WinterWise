@@ -1,0 +1,34 @@
+[
+  {
+    "ParameterKey": "EnvironmentName",
+    "ParameterValue": "Hackathon"
+  },
+  {
+    "ParameterKey": "CoreTableName",
+    "ParameterValue": "winterwise-core-hackathon"
+  },
+  {
+    "ParameterKey": "EventBusName",
+    "ParameterValue": "winterwise-ops-bus-hackathon"
+  },
+  {
+    "ParameterKey": "BedrockEnabled",
+    "ParameterValue": "false"
+  },
+  {
+    "ParameterKey": "BedrockModelId",
+    "ParameterValue": "qwen.qwen3-32b-v1:0"
+  },
+  {
+    "ParameterKey": "BedrockInferenceProfileId",
+    "ParameterValue": ""
+  },
+  {
+    "ParameterKey": "LogRetentionDays",
+    "ParameterValue": "14"
+  },
+  {
+    "ParameterKey": "AlertEmail",
+    "ParameterValue": ""
+  }
+]

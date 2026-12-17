@@ -1,0 +1,247 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CloudFormationStackLifecycle",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:CreateStack",
+        "cloudformation:UpdateStack",
+        "cloudformation:DeleteStack",
+        "cloudformation:CreateChangeSet",
+        "cloudformation:ExecuteChangeSet",
+        "cloudformation:DeleteChangeSet",
+        "cloudformation:DescribeChangeSet",
+        "cloudformation:TagResource"
+      ],
+      "Resource": "arn:aws:cloudformation:ap-south-1:618048991020:stack/winterwise-*/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "WINTERWISE"
+        }
+      }
+    },
+    {
+      "Sid": "CloudFormationSamManagedDefaultStack",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:CreateStack",
+        "cloudformation:UpdateStack",
+        "cloudformation:CreateChangeSet",
+        "cloudformation:ExecuteChangeSet",
+        "cloudformation:DescribeChangeSet"
+      ],
+      "Resource": "arn:aws:cloudformation:ap-south-1:618048991020:stack/aws-sam-cli-managed-default/*"
+    },
+    {
+      "Sid": "S3DeploymentAndArtifacts",
+      "Effect": "Allow",
+      "Action": [
+        "s3:CreateBucket",
+        "s3:DeleteBucket",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:PutBucketPolicy",
+        "s3:DeleteBucketPolicy",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutEncryptionConfiguration",
+        "s3:PutBucketVersioning",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketTagging"
+      ],
+      "Resource": [
+        "arn:aws:s3:::winterwise-artifacts-618048991020-ap-south-1",
+        "arn:aws:s3:::winterwise-artifacts-618048991020-ap-south-1/*",
+        "arn:aws:s3:::aws-sam-cli-managed-default-*",
+        "arn:aws:s3:::aws-sam-cli-managed-default-*/*"
+      ]
+    },
+    {
+      "Sid": "EcrSolverImageRepo",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:CreateRepository",
+        "ecr:DeleteRepository",
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:CompleteLayerUpload",
+        "ecr:InitiateLayerUpload",
+        "ecr:PutImage",
+        "ecr:UploadLayerPart",
+        "ecr:BatchDeleteImage",
+        "ecr:SetRepositoryPolicy",
+        "ecr:TagResource"
+      ],
+      "Resource": "arn:aws:ecr:ap-south-1:618048991020:repository/winterwise-*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "WINTERWISE"
+        }
+      }
+    },
+    {
+      "Sid": "LambdaFunctionsScoped",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:CreateFunction",
+        "lambda:UpdateFunctionCode",
+        "lambda:UpdateFunctionConfiguration",
+        "lambda:DeleteFunction",
+        "lambda:AddPermission",
+        "lambda:RemovePermission",
+        "lambda:CreateEventSourceMapping",
+        "lambda:DeleteEventSourceMapping",
+        "lambda:TagResource"
+      ],
+      "Resource": "arn:aws:lambda:ap-south-1:618048991020:function:winterwise-*"
+    },
+    {
+      "Sid": "DynamoDbScoped",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:CreateTable",
+        "dynamodb:UpdateTable",
+        "dynamodb:DeleteTable",
+        "dynamodb:UpdateContinuousBackups",
+        "dynamodb:UpdateTimeToLive",
+        "dynamodb:TagResource"
+      ],
+      "Resource": "arn:aws:dynamodb:ap-south-1:618048991020:table/winterwise-*"
+    },
+    {
+      "Sid": "ApiGatewayV2Scoped",
+      "Effect": "Allow",
+      "Action": [
+        "apigateway:POST",
+        "apigateway:PUT",
+        "apigateway:PATCH",
+        "apigateway:DELETE",
+        "apigateway:GET"
+      ],
+      "Resource": [
+        "arn:aws:apigateway:ap-south-1::/apis",
+        "arn:aws:apigateway:ap-south-1::/apis/*",
+        "arn:aws:apigateway:ap-south-1::/tags/*"
+      ]
+    },
+    {
+      "Sid": "EventBridgeSnsSqsLogsCwSfnScoped",
+      "Effect": "Allow",
+      "Action": [
+        "events:CreateEventBus",
+        "events:DeleteEventBus",
+        "events:PutRule",
+        "events:DeleteRule",
+        "events:PutTargets",
+        "events:RemoveTargets",
+        "events:TagResource",
+        "states:CreateStateMachine",
+        "states:UpdateStateMachine",
+        "states:DeleteStateMachine",
+        "states:TagResource",
+        "sns:CreateTopic",
+        "sns:DeleteTopic",
+        "sns:SetTopicAttributes",
+        "sns:TagResource",
+        "sqs:CreateQueue",
+        "sqs:DeleteQueue",
+        "sqs:SetQueueAttributes",
+        "sqs:TagQueue",
+        "logs:CreateLogGroup",
+        "logs:DeleteLogGroup",
+        "logs:PutRetentionPolicy",
+        "logs:TagResource",
+        "cloudwatch:PutMetricAlarm",
+        "cloudwatch:DeleteAlarms",
+        "cloudwatch:TagResource"
+      ],
+      "Resource": [
+        "arn:aws:events:ap-south-1:618048991020:event-bus/winterwise-*",
+        "arn:aws:events:ap-south-1:618048991020:rule/winterwise-*/*",
+        "arn:aws:states:ap-south-1:618048991020:stateMachine:winterwise-*",
+        "arn:aws:sns:ap-south-1:618048991020:winterwise-*",
+        "arn:aws:sqs:ap-south-1:618048991020:winterwise-*",
+        "arn:aws:logs:ap-south-1:618048991020:log-group:/aws/lambda/winterwise-*",
+        "arn:aws:logs:ap-south-1:618048991020:log-group:/aws/vendedlogs/states/winterwise-*",
+        "arn:aws:cloudwatch:ap-south-1:618048991020:alarm:winterwise-*"
+      ]
+    },
+    {
+      "Sid": "CognitoUserPoolManagement",
+      "Effect": "Allow",
+      "Action": [
+        "cognito-idp:CreateUserPool",
+        "cognito-idp:TagResource"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "WINTERWISE"
+        }
+      }
+    },
+    {
+      "Sid": "CognitoExistingPoolScoped",
+      "Effect": "Allow",
+      "Action": [
+        "cognito-idp:UpdateUserPool",
+        "cognito-idp:DeleteUserPool",
+        "cognito-idp:CreateUserPoolClient",
+        "cognito-idp:UpdateUserPoolClient",
+        "cognito-idp:DeleteUserPoolClient",
+        "cognito-idp:CreateGroup",
+        "cognito-idp:DeleteGroup",
+        "cognito-idp:DescribeUserPool"
+      ],
+      "Resource": "arn:aws:cognito-idp:ap-south-1:618048991020:userpool/ap-south-1_*"
+    },
+    {
+      "Sid": "IamRoleCreationWithBoundaryAndTags",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:DeleteRole",
+        "iam:GetRole",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:GetRolePolicy",
+        "iam:TagRole"
+      ],
+      "Resource": "arn:aws:iam::618048991020:role/winterwise-*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PermissionsBoundary": "arn:aws:iam::618048991020:policy/winterwise-exec-boundary",
+          "aws:RequestTag/Project": "WINTERWISE"
+        }
+      }
+    },
+    {
+      "Sid": "IamPassRoleRestrictedToApprovedServices",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::618048991020:role/winterwise-*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": [
+            "lambda.amazonaws.com",
+            "states.amazonaws.com",
+            "events.amazonaws.com"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "AmplifyFrontendHosting",
+      "Effect": "Allow",
+      "Action": [
+        "amplify:CreateApp",
+        "amplify:UpdateApp",
+        "amplify:DeleteApp",
+        "amplify:CreateBranch",
+        "amplify:StartDeployment",
+        "amplify:CreateDeployment",
+        "amplify:TagResource"
+      ],
+      "Resource": "arn:aws:amplify:ap-south-1:618048991020:apps/*"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+# Shared AWS Lambda Python 3.12 container image for OR-Tools-enabled functions:
+# WorkflowApiFunction, OptimizerFunction, AssistantApiFunction
+# Required because OR-Tools + pandas + numpy (~278 MB) exceeds the 250 MB ZIP limit.
+FROM public.ecr.aws/lambda/python:3.12
+
+WORKDIR ${LAMBDA_TASK_ROOT}
+
+COPY infrastructure/requirements-optimizer.txt ./requirements-optimizer.txt
+RUN pip install --no-cache-dir -r ./requirements-optimizer.txt
+
+COPY backend/ ./backend/
+COPY optimizer/ ./optimizer/
+COPY ai/ ./ai/
+
+# Overridden per Lambda via SAM ImageConfig.Command
+CMD ["optimizer.lambda_handler.lambda_handler"]

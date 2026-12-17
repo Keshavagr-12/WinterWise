@@ -1,0 +1,1136 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  WINTERWISE Serverless Humanitarian Logistics & Self-Repairing Operational Intelligence Platform.
+  Unifies Blanket Run, Fog Mode, OR-Tools Recovery, Independent Verification, Step Functions Approval,
+  Transactional Outbox to S3, Append-Only Audit/Replay, and Bilingual Strands/Bedrock Operations Assistant.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: Hackathon
+    AllowedValues: [Hackathon, Dev, Prod]
+  CoreTableName:
+    Type: String
+    Default: winterwise-core-hackathon
+  EventBusName:
+    Type: String
+    Default: winterwise-ops-bus-hackathon
+  BedrockEnabled:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  BedrockModelId:
+    Type: String
+    Default: qwen.qwen3-32b-v1:0
+  BedrockInferenceProfileId:
+    Type: String
+    Default: ''
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+  AlertEmail:
+    Type: String
+    Default: ''
+  CorsAllowedOrigin:
+    Type: String
+    Default: http://localhost:5173
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+  HasInferenceProfile: !Not [!Equals [!Ref BedrockInferenceProfileId, '']]
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 512
+    Tags:
+      Project: WINTERWISE
+      Environment: !Ref EnvironmentName
+    Environment:
+      Variables:
+        WINTERWISE_ENV: aws
+        WINTERWISE_STORAGE_BACKEND: dynamodb
+        WINTERWISE_ALLOW_LOCAL_DEV_AUTH: 'false'
+        CORE_TABLE_NAME: !Ref WinterWiseCoreTable
+        ARTIFACTS_BUCKET: !Ref WinterWiseArtifactsBucket
+        EVENT_BUS_NAME: !Ref WinterWiseEventBus
+        ALERTS_TOPIC_ARN: !Ref WinterWiseAlertsTopic
+        RECOVERY_SM_ARN: !Sub 'arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:winterwise-recovery-${EnvironmentName}'
+        COGNITO_USER_POOL_ID: !Ref WinterWiseUserPool
+        COGNITO_CLIENT_ID: !Ref WinterWiseUserPoolClient
+        BEDROCK_ENABLED: !Ref BedrockEnabled
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
+        BEDROCK_INFERENCE_PROFILE_ID: !Ref BedrockInferenceProfileId
+
+Resources:
+  # =========================================================================
+  # 1. COGNITO AUTHENTICATION & GROUPS
+  # =========================================================================
+  WinterWiseUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub 'winterwise-users-${EnvironmentName}'
+      AutoVerifiedAttributes: [email]
+      UsernameAttributes: [email]
+      Schema:
+        - Name: email
+          Required: true
+          Mutable: true
+        - Name: tenantId
+          AttributeDataType: String
+          Mutable: true
+        - Name: volunteerId
+          AttributeDataType: String
+          Mutable: true
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+      UserPoolTags:
+        Project: WINTERWISE
+        Environment: !Ref EnvironmentName
+
+  WinterWiseUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub 'winterwise-web-${EnvironmentName}'
+      UserPoolId: !Ref WinterWiseUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
+
+  CoordinatorGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: Coordinator
+      UserPoolId: !Ref WinterWiseUserPool
+      Description: Operational coordinators permitted to plan, approve/reject recovery, and apply plans.
+
+  VolunteerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: Volunteer
+      UserPoolId: !Ref WinterWiseUserPool
+      Description: Field volunteers permitted to inspect assignments and claim bundles.
+
+  AuditorGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: Auditor
+      UserPoolId: !Ref WinterWiseUserPool
+      Description: Read-only audit and replay observers.
+
+  # =========================================================================
+  # 2. HTTP API GATEWAY (COGNITO JWT AUTHORIZER)
+  # =========================================================================
+  WinterWiseHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: v1
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref CorsAllowedOrigin
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+          - Idempotency-Key
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+      Auth:
+        DefaultAuthorizer: CognitoJwtAuthorizer
+        Authorizers:
+          CognitoJwtAuthorizer:
+            IdentitySource: '$request.header.Authorization'
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${WinterWiseUserPool}'
+              audience:
+                - !Ref WinterWiseUserPoolClient
+      Tags:
+        Project: WINTERWISE
+        Environment: !Ref EnvironmentName
+
+  # =========================================================================
+  # 3. PERSISTENCE, S3 ARTIFACTS, EVENTBRIDGE & SNS
+  # =========================================================================
+  WinterWiseCoreTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Ref CoreTableName
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: expiresAtEpoch
+        Enabled: true
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+        - AttributeName: GSI2PK
+          AttributeType: S
+        - AttributeName: GSI2SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: GSI2
+          KeySchema:
+            - AttributeName: GSI2PK
+              KeyType: HASH
+            - AttributeName: GSI2SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      Tags:
+        - Key: Project
+          Value: WINTERWISE
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  WinterWiseArtifactsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    Properties:
+      BucketName: !Sub 'winterwise-artifacts-${AWS::AccountId}-${AWS::Region}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireTemporarySimulationArtifacts
+            Status: Enabled
+            Prefix: simulations/
+            ExpirationInDays: 14
+          - Id: ExpireTempArtifacts
+            Status: Enabled
+            Prefix: temp/
+            ExpirationInDays: 14
+      Tags:
+        - Key: Project
+          Value: WINTERWISE
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  WinterWiseArtifactsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WinterWiseArtifactsBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: EnforceTLSOnly
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt WinterWiseArtifactsBucket.Arn
+              - !Sub '${WinterWiseArtifactsBucket.Arn}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': false
+
+  WinterWiseEventBus:
+    Type: AWS::Events::EventBus
+    Properties:
+      Name: !Ref EventBusName
+      Tags:
+        - Key: Project
+          Value: WINTERWISE
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  WinterWiseEventDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub 'winterwise-event-dlq-${EnvironmentName}'
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+      Tags:
+        - Key: Project
+          Value: WINTERWISE
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  WinterWiseAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub 'winterwise-alerts-${EnvironmentName}'
+      KmsMasterKeyId: alias/aws/sns
+      Tags:
+        - Key: Project
+          Value: WINTERWISE
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  AlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref WinterWiseAlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # =========================================================================
+  # 4. PERMISSIONS BOUNDARY & LEAST-PRIVILEGE IAM ROLES
+  # =========================================================================
+  WinterWiseExecutionBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub 'winterwise-exec-boundary-${EnvironmentName}'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: RuntimeServiceCeiling
+            Effect: Allow
+            Action:
+              - dynamodb:GetItem
+              - dynamodb:BatchGetItem
+              - dynamodb:Query
+              - dynamodb:PutItem
+              - dynamodb:UpdateItem
+              - dynamodb:ConditionCheckItem
+              - s3:GetObject
+              - s3:PutObject
+              - s3:PutObjectTagging
+              - events:PutEvents
+              - sns:Publish
+              - sqs:SendMessage
+              - lambda:InvokeFunction
+              - states:StartExecution
+              - states:DescribeExecution
+              - states:SendTaskSuccess
+              - states:SendTaskFailure
+              - bedrock:InvokeModel
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+              - logs:CreateLogDelivery
+              - logs:GetLogDelivery
+              - logs:UpdateLogDelivery
+              - logs:DeleteLogDelivery
+              - logs:ListLogDeliveries
+              - logs:PutResourcePolicy
+              - logs:DescribeResourcePolicies
+              - logs:DescribeLogGroups
+            Resource: '*'
+
+  CrudApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-crud-api-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: CrudApiPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: DynamoCrudAndAuditInsert
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:ConditionCheckItem
+                Resource:
+                  - !GetAtt WinterWiseCoreTable.Arn
+                  - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Sid: CloudWatchLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/winterwise-crud-api-${EnvironmentName}:*'
+
+  WorkflowApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-workflow-api-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: WorkflowApiPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: DynamoWorkflowAccess
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:ConditionCheckItem
+                Resource:
+                  - !GetAtt WinterWiseCoreTable.Arn
+                  - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Sid: StartRecoveryStateMachine
+                Effect: Allow
+                Action: [states:StartExecution, states:DescribeExecution]
+                Resource: !Sub 'arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:winterwise-recovery-${EnvironmentName}'
+              - Sid: TaskCallbackAuthorization
+                Effect: Allow
+                Action: [states:SendTaskSuccess, states:SendTaskFailure]
+                # Step Functions task callback APIs do not support resource-level ARN narrowing; bounded by JWT + APPR# consumption.
+                Resource: '*'
+              - Sid: PublishScenarioAndApprovalEvents
+                Effect: Allow
+                Action: [events:PutEvents]
+                Resource: !GetAtt WinterWiseEventBus.Arn
+              - Sid: CloudWatchLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/winterwise-workflow-api-${EnvironmentName}:*'
+
+  AssistantApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-assistant-api-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: AssistantReadAndBedrockPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: DynamoReadOnly
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query]
+                Resource:
+                  - !GetAtt WinterWiseCoreTable.Arn
+                  - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Sid: BedrockConverseInvoke
+                Effect: Allow
+                Action: [bedrock:InvokeModel]
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*'
+              - Sid: CloudWatchLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/winterwise-assistant-api-${EnvironmentName}:*'
+
+  LoadStateRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-load-state-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: LoadStateReadOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query]
+                Resource:
+                  - !GetAtt WinterWiseCoreTable.Arn
+                  - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/winterwise-load-state-${EnvironmentName}:*'
+
+  RippleImpactRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-ripple-impact-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: RippleImpactPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem]
+                Resource:
+                  - !GetAtt WinterWiseCoreTable.Arn
+                  - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Effect: Allow
+                Action: [events:PutEvents]
+                Resource: !GetAtt WinterWiseEventBus.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/winterwise-ripple-impact-${EnvironmentName}:*'
+
+  OptimizerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-optimizer-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: OptimizerCandidateWriteOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem]
+                Resource:
+                  - !GetAtt WinterWiseCoreTable.Arn
+                  - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/winterwise-optimizer-${EnvironmentName}:*'
+
+  VerifierRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-verifier-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: VerifierReportWriteOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem]
+                Resource:
+                  - !GetAtt WinterWiseCoreTable.Arn
+                  - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/winterwise-verifier-${EnvironmentName}:*'
+
+  ApprovalGateRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-approval-gate-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ApprovalGatePolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:UpdateItem]
+                Resource:
+                  - !GetAtt WinterWiseCoreTable.Arn
+                  - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/winterwise-approval-gate-${EnvironmentName}:*'
+
+  RevalidateRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-revalidate-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: RevalidateReadOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query]
+                Resource:
+                  - !GetAtt WinterWiseCoreTable.Arn
+                  - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/winterwise-revalidate-${EnvironmentName}:*'
+
+  PlanApplyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-plan-apply-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: PlanApplyTransactionPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:ConditionCheckItem
+                Resource:
+                  - !GetAtt WinterWiseCoreTable.Arn
+                  - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Effect: Allow
+                Action: [events:PutEvents]
+                Resource: !GetAtt WinterWiseEventBus.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/winterwise-plan-apply-${EnvironmentName}:*'
+
+  AuditArchiverRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-audit-archiver-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: AppendOnlyAuditPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem]
+                Resource:
+                  - !GetAtt WinterWiseCoreTable.Arn
+                  - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Effect: Allow
+                Action: [s3:PutObject]
+                Resource:
+                  - !Sub '${WinterWiseArtifactsBucket.Arn}/audit/*'
+                  - !Sub '${WinterWiseArtifactsBucket.Arn}/replay/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/winterwise-audit-archiver-${EnvironmentName}:*'
+
+  OutboxRelayRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-outbox-relay-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: OutboxRelayPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:UpdateItem]
+                Resource:
+                  - !GetAtt WinterWiseCoreTable.Arn
+                  - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Effect: Allow
+                Action: [s3:PutObject, s3:PutObjectTagging]
+                Resource:
+                  - !Sub '${WinterWiseArtifactsBucket.Arn}/audit/*'
+                  - !Sub '${WinterWiseArtifactsBucket.Arn}/replay/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/winterwise-outbox-relay-${EnvironmentName}:*'
+
+  NotificationRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-notification-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: NotificationDispatchPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem]
+                Resource:
+                  - !GetAtt WinterWiseCoreTable.Arn
+                  - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Effect: Allow
+                Action: [sns:Publish]
+                Resource: !Ref WinterWiseAlertsTopic
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/winterwise-notification-${EnvironmentName}:*'
+
+  RecoveryStateMachineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'winterwise-sfn-role-${EnvironmentName}'
+      PermissionsBoundary: !Ref WinterWiseExecutionBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: states.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: StateMachineExecutionPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [lambda:InvokeFunction]
+                Resource:
+                  - !GetAtt LoadStateFunction.Arn
+                  - !GetAtt RippleImpactFunction.Arn
+                  - !GetAtt OptimizerFunction.Arn
+                  - !GetAtt VerifierFunction.Arn
+                  - !GetAtt ApprovalGateFunction.Arn
+                  - !GetAtt RevalidateFunction.Arn
+                  - !GetAtt PlanApplyFunction.Arn
+                  - !GetAtt AuditArchiverFunction.Arn
+                  - !GetAtt OutboxRelayFunction.Arn
+                  - !GetAtt NotificationFunction.Arn
+              - Effect: Allow
+                Action: [events:PutEvents]
+                Resource: !GetAtt WinterWiseEventBus.Arn
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogDelivery
+                  - logs:GetLogDelivery
+                  - logs:UpdateLogDelivery
+                  - logs:DeleteLogDelivery
+                  - logs:ListLogDeliveries
+                  - logs:PutResourcePolicy
+                  - logs:DescribeResourcePolicies
+                  - logs:DescribeLogGroups
+                Resource: '*'
+
+  # =========================================================================
+  # 5. CLOUDWATCH LOG GROUPS (EXPLICIT 14-DAY RETENTION)
+  # =========================================================================
+  CrudApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/winterwise-crud-api-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+  WorkflowApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/winterwise-workflow-api-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+  AssistantApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/winterwise-assistant-api-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+  LoadStateLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/winterwise-load-state-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+  RippleImpactLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/winterwise-ripple-impact-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+  OptimizerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/winterwise-optimizer-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+  VerifierLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/winterwise-verifier-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+  ApprovalGateLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/winterwise-approval-gate-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+  RevalidateLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/winterwise-revalidate-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+  PlanApplyLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/winterwise-plan-apply-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+  AuditArchiverLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/winterwise-audit-archiver-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+  OutboxRelayLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/winterwise-outbox-relay-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+  NotificationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/winterwise-notification-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+  RecoveryStateMachineLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/vendedlogs/states/winterwise-recovery-${EnvironmentName}', RetentionInDays: !Ref LogRetentionDays }
+
+  # =========================================================================
+  # 6. LAMBDA FUNCTIONS & 24 LITERAL HTTP API ROUTES
+  # =========================================================================
+  CrudApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: CrudApiLogGroup
+    Properties:
+      FunctionName: !Sub 'winterwise-crud-api-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: backend.functions.crud_app.lambda_handler
+      CodeUri: ../
+      Role: !GetAtt CrudApiRole.Arn
+      Events:
+        GetHealth:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /health, Method: GET, Auth: { Authorizer: NONE } }
+        CreateCampaign:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /campaigns, Method: POST }
+        ListCampaigns:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /campaigns, Method: GET }
+        GetCampaign:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /campaigns/{campaign_id}, Method: GET }
+        CreateShelter:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /shelters, Method: POST }
+        ListShelters:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /shelters, Method: GET }
+        CreateVolunteer:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /volunteers, Method: POST }
+        ListVolunteers:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /volunteers, Method: GET }
+        CreateInventoryBundle:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /inventory/bundles, Method: POST }
+        ListInventory:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /inventory, Method: GET }
+        CreateClaim:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /claims, Method: POST }
+        ListAudit:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /audit, Method: GET }
+
+  WorkflowApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: WorkflowApiLogGroup
+    Metadata:
+      DockerContext: ../
+      Dockerfile: infrastructure/Dockerfile.optimizer
+    Properties:
+      FunctionName: !Sub 'winterwise-workflow-api-${EnvironmentName}'
+      PackageType: Image
+      MemorySize: 1024
+      Timeout: 60
+      Role: !GetAtt WorkflowApiRole.Arn
+      ImageConfig:
+        Command: ['backend.functions.workflow_app.lambda_handler']
+      Events:
+        GeneratePlan:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /plans/generate, Method: POST }
+        GetPlan:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /plans/{plan_id}, Method: GET }
+        CreateScenario:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /scenarios, Method: POST }
+        AddScenarioDisruption:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /scenarios/{scenario_id}/disruptions, Method: POST }
+        SimulateScenario:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /scenarios/{scenario_id}/simulate, Method: POST }
+        GetScenarioImpact:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /scenarios/{scenario_id}/impact, Method: GET }
+        GenerateRecovery:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /recovery/generate, Method: POST }
+        GetRecoveryOptions:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /recovery/{recovery_id}/options, Method: GET }
+        VerifyRecovery:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /recovery/{recovery_id}/verify, Method: POST }
+        ApproveRecovery:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /approvals/{approval_id}/approve, Method: POST }
+        RejectRecovery:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /approvals/{approval_id}/reject, Method: POST }
+
+  AssistantApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: AssistantApiLogGroup
+    Metadata:
+      DockerContext: ../
+      Dockerfile: infrastructure/Dockerfile.optimizer
+    Properties:
+      FunctionName: !Sub 'winterwise-assistant-api-${EnvironmentName}'
+      PackageType: Image
+      MemorySize: 1024
+      Timeout: 60
+      Role: !GetAtt AssistantApiRole.Arn
+      ImageConfig:
+        Command: ['backend.functions.assistant_app.lambda_handler']
+      Events:
+        AssistantMessage:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /assistant/message, Method: POST }
+
+  LoadStateFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: LoadStateLogGroup
+    Properties:
+      FunctionName: !Sub 'winterwise-load-state-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: backend.functions.planning.load_state.lambda_handler
+      CodeUri: ../
+      Role: !GetAtt LoadStateRole.Arn
+
+  RippleImpactFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: RippleImpactLogGroup
+    Properties:
+      FunctionName: !Sub 'winterwise-ripple-impact-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: backend.functions.impact.handler.lambda_handler
+      CodeUri: ../
+      Role: !GetAtt RippleImpactRole.Arn
+
+  OptimizerFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: OptimizerLogGroup
+    Metadata:
+      DockerContext: ../
+      Dockerfile: infrastructure/Dockerfile.optimizer
+    Properties:
+      FunctionName: !Sub 'winterwise-optimizer-${EnvironmentName}'
+      PackageType: Image
+      MemorySize: 1024
+      Timeout: 90
+      Role: !GetAtt OptimizerRole.Arn
+      ImageConfig:
+        Command: ['optimizer.lambda_handler.lambda_handler']
+
+  VerifierFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: VerifierLogGroup
+    Properties:
+      FunctionName: !Sub 'winterwise-verifier-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: optimizer.verifier.lambda_handler.lambda_handler
+      CodeUri: ../
+      Role: !GetAtt VerifierRole.Arn
+
+  ApprovalGateFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ApprovalGateLogGroup
+    Properties:
+      FunctionName: !Sub 'winterwise-approval-gate-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: backend.functions.approvals.gate.lambda_handler
+      CodeUri: ../
+      Role: !GetAtt ApprovalGateRole.Arn
+
+  RevalidateFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: RevalidateLogGroup
+    Properties:
+      FunctionName: !Sub 'winterwise-revalidate-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: backend.functions.approvals.revalidate.lambda_handler
+      CodeUri: ../
+      Role: !GetAtt RevalidateRole.Arn
+
+  PlanApplyFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: PlanApplyLogGroup
+    Properties:
+      FunctionName: !Sub 'winterwise-plan-apply-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: backend.functions.recovery.apply.lambda_handler
+      CodeUri: ../
+      Role: !GetAtt PlanApplyRole.Arn
+
+  AuditArchiverFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: AuditArchiverLogGroup
+    Properties:
+      FunctionName: !Sub 'winterwise-audit-archiver-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: backend.functions.audit.archiver.lambda_handler
+      CodeUri: ../
+      Role: !GetAtt AuditArchiverRole.Arn
+
+  OutboxRelayFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: OutboxRelayLogGroup
+    Properties:
+      FunctionName: !Sub 'winterwise-outbox-relay-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: backend.functions.audit.outbox_relay.lambda_handler
+      CodeUri: ../
+      Role: !GetAtt OutboxRelayRole.Arn
+      Events:
+        MinuteFlushSchedule:
+          Type: Schedule
+          Properties:
+            ScheduleExpression: rate(1 minute)
+            DeadLetterConfig:
+              Arn: !GetAtt WinterWiseEventDlq.Arn
+
+  NotificationFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: NotificationLogGroup
+    Properties:
+      FunctionName: !Sub 'winterwise-notification-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: backend.functions.notifications.handler.lambda_handler
+      CodeUri: ../
+      Role: !GetAtt NotificationRole.Arn
+
+  # =========================================================================
+  # 7. STEP FUNCTIONS DURABLE RECOVERY WORKFLOW
+  # =========================================================================
+  RecoveryStateMachine:
+    Type: AWS::Serverless::StateMachine
+    DependsOn: RecoveryStateMachineLogGroup
+    Properties:
+      Name: !Sub 'winterwise-recovery-${EnvironmentName}'
+      Type: STANDARD
+      Role: !GetAtt RecoveryStateMachineRole.Arn
+      DefinitionUri: statemachine/recovery_workflow.asl.json
+      DefinitionSubstitutions:
+        LoadStateArn: !GetAtt LoadStateFunction.Arn
+        RippleImpactArn: !GetAtt RippleImpactFunction.Arn
+        OptimizerArn: !GetAtt OptimizerFunction.Arn
+        VerifierArn: !GetAtt VerifierFunction.Arn
+        ApprovalGateArn: !GetAtt ApprovalGateFunction.Arn
+        AuditArchiverArn: !GetAtt AuditArchiverFunction.Arn
+        RevalidateArn: !GetAtt RevalidateFunction.Arn
+        PlanApplyArn: !GetAtt PlanApplyFunction.Arn
+        OutboxRelayArn: !GetAtt OutboxRelayFunction.Arn
+        NotificationArn: !GetAtt NotificationFunction.Arn
+        EventBusName: !Ref WinterWiseEventBus
+      Logging:
+        Destinations:
+          - CloudWatchLogsLogGroup:
+              LogGroupArn: !GetAtt RecoveryStateMachineLogGroup.Arn
+        IncludeExecutionData: false
+        Level: ERROR
+      Tags:
+        Project: WINTERWISE
+        Environment: !Ref EnvironmentName
+
+  # =========================================================================
+  # 8. OBSERVABILITY ALARMS (FREE-TIER COMPLIANT)
+  # =========================================================================
+  RecoveryFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'winterwise-recovery-failed-${EnvironmentName}'
+      AlarmDescription: Alerts when any durable recovery workflow execution fails.
+      Namespace: AWS/States
+      MetricName: ExecutionsFailed
+      Dimensions:
+        - Name: StateMachineArn
+          Value: !Ref RecoveryStateMachine
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref WinterWiseAlertsTopic
+
+Outputs:
+  HttpApiEndpoint:
+    Description: API Gateway HTTP API Base URL
+    Value: !Sub 'https://${WinterWiseHttpApi}.execute-api.${AWS::Region}.amazonaws.com/v1'
+  UserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref WinterWiseUserPool
+  UserPoolClientId:
+    Description: Cognito App Client ID
+    Value: !Ref WinterWiseUserPoolClient
+  CoreTableName:
+    Description: Authoritative DynamoDB Single Table
+    Value: !Ref WinterWiseCoreTable
+  ArtifactsBucketName:
+    Description: S3 Replay & Audit Artifacts Bucket
+    Value: !Ref WinterWiseArtifactsBucket
+  RecoveryStateMachineArn:
+    Description: Step Functions Recovery Workflow ARN
+    Value: !Ref RecoveryStateMachine
+  AlertsTopicArn:
+    Description: SNS Operational Alerts Topic ARN
+    Value: !Ref WinterWiseAlertsTopic
+  EventBusNameOut:
+    Description: EventBridge Custom Event Bus Name
+    Value: !Ref WinterWiseEventBus
