@@ -74,7 +74,23 @@ def test_sam_template_security_routes_and_tags():
         ("POST", "/approvals/{approval_id}/approve"),
         ("POST", "/approvals/{approval_id}/reject"),
         ("POST", "/assistant/message"),
+        # Production auth, operations & railway extensions
+        ("GET", "/notifications"),
+        ("POST", "/inventory/centres"),
+        ("POST", "/inventory/reconcile"),
+        ("POST", "/shelters/{shelter_id}/demand"),
+        ("POST", "/routes"),
+        ("GET", "/routes"),
+        ("GET", "/auth/me"),
+        ("GET", "/railway/providers/health"),
+        ("GET", "/railway/trains/{train_number}/live"),
+        ("GET", "/railway/trains/{train_number}/schedule"),
+        ("POST", "/railway/connections/evaluate"),
+        ("POST", "/railway/reference/timetables/import"),
+        ("POST", "/railway/disruptions/apply-to-campaign"),
     ]
-    assert len(literal_routes) == 24
+    assert len(literal_routes) == 37
     for method, path in literal_routes:
         assert f"Path: {path}, Method: {method}" in tpl, f"Missing route in SAM template: {method} {path}"
+    assert "WinterWiseRailCoreSecret:" in tpl
+    assert "secretsmanager:GetSecretValue" in tpl

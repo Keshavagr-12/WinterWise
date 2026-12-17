@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir -r ./requirements-optimizer.txt
 
 COPY backend/ ./backend/
 COPY optimizer/ ./optimizer/
+COPY railway/ ./railway/
 COPY ai/ ./ai/
 
 # Overridden per Lambda via SAM ImageConfig.Command

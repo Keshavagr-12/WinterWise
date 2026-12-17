@@ -62,10 +62,15 @@ Globals:
         BEDROCK_ENABLED: !Ref BedrockEnabled
         BEDROCK_MODEL_ID: !Ref BedrockModelId
         BEDROCK_INFERENCE_PROFILE_ID: !Ref BedrockInferenceProfileId
+        ENABLE_RAILWAY_LIVE: 'false'
+        RAILWAY_PRIMARY_PROVIDER: railcore
+        RAILCORE_SECRET_NAME: !Ref WinterWiseRailCoreSecret
+        LOKO_SERVER_PERMISSION_GRANTED: 'false'
+        REQUIRE_SEPARATION_OF_DUTIES: 'true'
 
 Resources:
   # =========================================================================
-  # 1. COGNITO AUTHENTICATION & GROUPS
+  # 1. COGNITO AUTHENTICATION & 9-ROLE RBAC GROUPS
   # =========================================================================
   WinterWiseUserPool:
     Type: AWS::Cognito::UserPool
@@ -73,6 +78,9 @@ Resources:
       UserPoolName: !Sub 'winterwise-users-${EnvironmentName}'
       AutoVerifiedAttributes: [email]
       UsernameAttributes: [email]
+      MfaConfiguration: OPTIONAL
+      EnabledMfas:
+        - SOFTWARE_TOKEN_MFA
       Schema:
         - Name: email
           Required: true
@@ -81,6 +89,9 @@ Resources:
           AttributeDataType: String
           Mutable: true
         - Name: volunteerId
+          AttributeDataType: String
+          Mutable: true
+        - Name: facilityScopes
           AttributeDataType: String
           Mutable: true
       Policies:
@@ -125,6 +136,40 @@ Resources:
       GroupName: Auditor
       UserPoolId: !Ref WinterWiseUserPool
       Description: Read-only audit and replay observers.
+
+  SuperAdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { GroupName: SUPER_ADMIN, UserPoolId: !Ref WinterWiseUserPool, Description: System & security administrator }
+  OperationsAdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { GroupName: OPERATIONS_ADMIN, UserPoolId: !Ref WinterWiseUserPool, Description: Operational command & approvals }
+  LogisticsManagerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { GroupName: LOGISTICS_MANAGER, UserPoolId: !Ref WinterWiseUserPool, Description: Allocation, scenarios & recovery generator }
+  ShelterManagerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { GroupName: SHELTER_MANAGER, UserPoolId: !Ref WinterWiseUserPool, Description: Facility-scoped shelter stock & demand manager }
+  CentreManagerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { GroupName: COLLECTION_CENTRE_MANAGER, UserPoolId: !Ref WinterWiseUserPool, Description: Facility-scoped collection centre manager }
+  VolunteerCoordinatorGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { GroupName: VOLUNTEER_COORDINATOR, UserPoolId: !Ref WinterWiseUserPool, Description: Volunteer roster & assignment coordinator }
+  ReadOnlyViewerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { GroupName: READ_ONLY_VIEWER, UserPoolId: !Ref WinterWiseUserPool, Description: Read-only dashboard & railway status viewer }
+
+  WinterWiseRailCoreSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub 'winterwise/railcore-api-key-${EnvironmentName}'
+      Description: Backend-only API key container for RailCore Indian Railways provider (operator-populated).
+      SecretString: '{"RAILCORE_API_KEY": ""}'
+      Tags:
+        - Key: Project
+          Value: WINTERWISE
+        - Key: Environment
+          Value: !Ref EnvironmentName
 
   # =========================================================================
   # 2. HTTP API GATEWAY (COGNITO JWT AUTHORIZER)
@@ -335,6 +380,9 @@ Resources:
               - states:SendTaskSuccess
               - states:SendTaskFailure
               - bedrock:InvokeModel
+              - secretsmanager:GetSecretValue
+              - cognito-idp:GlobalSignOut
+              - cognito-idp:AdminDisableUser
               - logs:CreateLogStream
               - logs:PutLogEvents
               - logs:CreateLogDelivery
@@ -375,6 +423,10 @@ Resources:
                 Resource:
                   - !GetAtt WinterWiseCoreTable.Arn
                   - !Sub '${WinterWiseCoreTable.Arn}/index/*'
+              - Sid: CognitoAdminAndSignout
+                Effect: Allow
+                Action: [cognito-idp:AdminDisableUser]
+                Resource: !GetAtt WinterWiseUserPool.Arn
               - Sid: CloudWatchLogs
                 Effect: Allow
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
@@ -421,6 +473,10 @@ Resources:
                 Effect: Allow
                 Action: [events:PutEvents]
                 Resource: !GetAtt WinterWiseEventBus.Arn
+              - Sid: ReadRailCoreSecret
+                Effect: Allow
+                Action: [secretsmanager:GetSecretValue]
+                Resource: !Ref WinterWiseRailCoreSecret
               - Sid: CloudWatchLogs
                 Effect: Allow
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
@@ -455,6 +511,10 @@ Resources:
                 Resource:
                   - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}'
                   - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*'
+              - Sid: ReadRailCoreSecret
+                Effect: Allow
+                Action: [secretsmanager:GetSecretValue]
+                Resource: !Ref WinterWiseRailCoreSecret
               - Sid: CloudWatchLogs
                 Effect: Allow
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
@@ -873,6 +933,27 @@ Resources:
         ListAudit:
           Type: HttpApi
           Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /audit, Method: GET }
+        ListNotifications:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /notifications, Method: GET }
+        CreateCentre:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /inventory/centres, Method: POST }
+        ReconcileInventory:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /inventory/reconcile, Method: POST }
+        UpdateShelterDemand:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /shelters/{shelter_id}/demand, Method: POST }
+        AuthPublicPost:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /auth/{action}, Method: POST, Auth: { Authorizer: NONE } }
+        AuthMe:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /auth/me, Method: GET }
+        AuthAdminRevoke:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /auth/admin/revoke-session, Method: POST }
 
   WorkflowApiFunction:
     Type: AWS::Serverless::Function
@@ -922,6 +1003,51 @@ Resources:
         RejectRecovery:
           Type: HttpApi
           Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /approvals/{approval_id}/reject, Method: POST }
+        CreateRoute:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /routes, Method: POST }
+        ListRoutes:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /routes, Method: GET }
+        RailwayHealth:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /railway/providers/health, Method: GET }
+        RailwayTrainsSearch:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /railway/trains/search, Method: GET }
+        RailwayStationsSearch:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /railway/stations/search, Method: GET }
+        RailwayTrainSchedule:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /railway/trains/{train_number}/schedule, Method: GET }
+        RailwayTrainLive:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /railway/trains/{train_number}/live, Method: GET }
+        RailwayStationBoard:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /railway/stations/{station_code}/board, Method: GET }
+        RailwayRoutesSearch:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /railway/routes/search, Method: POST }
+        RailwayConnectionsEval:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /railway/connections/evaluate, Method: POST }
+        RailwayTimetableImport:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /railway/reference/timetables/import, Method: POST }
+        RailwayTimetableList:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /railway/reference/timetables, Method: GET }
+        RailwayTimetableRollback:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /railway/reference/timetables/{version_id}/rollback, Method: POST }
+        RailwayDisruptionsList:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /railway/disruptions, Method: GET }
+        RailwayDisruptionApply:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /railway/disruptions/apply-to-campaign, Method: POST }
 
   AssistantApiFunction:
     Type: AWS::Serverless::Function

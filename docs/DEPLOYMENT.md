@@ -31,7 +31,7 @@ Therefore:
 
 ---
 
-## 3. Pre-Deployment Verification Checklist
+## 3. Pre-Deployment Verification Checklist & Owner Credentials
 
 Run these checks **before** approving any deployment:
 
@@ -51,7 +51,10 @@ Run these checks **before** approving any deployment:
 3. **IAM Least-Privilege & Boundaries:**
    - Attach `infrastructure/iam/WINTERWISE-Deployer-Discovery.json` + `infrastructure/iam/WINTERWISE-Deployer-Provisioning.json` via account admin **only** for the WINTERWISE deployment principal (never attach `AdministratorAccess`).
    - Confirm every Lambda and Step Functions execution role attaches `WinterWiseExecutionBoundary`.
-4. **Bedrock Readiness in `ap-south-1`:**
+4. **Indian Railways Live Provider Secret Setup (After Deploy):**
+   - Official CRIS/NTES access requires institutional partner onboarding and remains `UNAVAILABLE` without a partner agreement.
+   - `RailCore` (`https://ir.railcore.tech/v1`) is the configured live adapter and defaults to `CONFIGURED_NOT_ACTIVE`. To enable live train lookups after deployment, store your key cleanly in AWS Secrets Manager (`winterwise/railcore-api-key-<EnvironmentName>`, key `RAILCORE_API_KEY`) and set `ENABLE_RAILWAY_LIVE=true`. **Never place API keys in `.env` commits or Vite `VITE_*` frontend variables.**
+5. **Bedrock Readiness in `ap-south-1`:**
    - Verify model access / inference profile availability for `qwen.qwen3-32b-v1:0` (or configured model) before toggling `BedrockEnabled=true`.
 
 ---

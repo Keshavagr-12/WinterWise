@@ -41,9 +41,24 @@ def test_all_24_literal_routes_present_and_live():
         ("POST", "/approvals/{approval_id}/approve"),
         ("POST", "/approvals/{approval_id}/reject"),
         ("POST", "/assistant/message"),
+        ("GET", "/notifications"),
+        ("POST", "/inventory/centres"),
+        ("POST", "/inventory/reconcile"),
+        ("POST", "/shelters/{shelter_id}/demand"),
+        ("POST", "/routes"),
+        ("GET", "/routes"),
+        ("GET", "/auth/me"),
+        ("POST", "/auth/login"),
+        ("POST", "/auth/logout"),
+        ("GET", "/railway/providers/health"),
+        ("GET", "/railway/trains/{train_number}/live"),
+        ("GET", "/railway/trains/{train_number}/schedule"),
+        ("POST", "/railway/connections/evaluate"),
+        ("POST", "/railway/reference/timetables/import"),
+        ("POST", "/railway/disruptions/apply-to-campaign"),
     }
     assert expected.issubset(routes)
-    assert len(expected) == 24
+    assert len(expected) == 39
 
 
 def test_combined_ui_flow_end_to_end():
