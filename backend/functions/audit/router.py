@@ -117,3 +117,25 @@ def list_audit_events(
         message="Audit history retrieved",
         request_id=get_request_id(request),
     )
+
+
+@router.get("/notifications")
+def list_notifications(
+    request: Request,
+    campaignId: str = Query(min_length=2),
+    ctx: AuthContext = Depends(require_permission(Permission.CAMPAIGN_READ)),
+    repo: Repository = Depends(get_repository),
+):
+    """Return real persisted operational notifications (NOTIF# records; zero synthetic alerts)."""
+    authorize_campaign_access(repo, ctx, campaignId)
+    items, _ = repo.query(
+        pk_value=f"TENANT#{ctx.tenant_id}#CAMP#{campaignId}",
+        sk_prefix="NOTIF#",
+        scan_forward=False,
+    )
+    sanitized = [redact_sensitive_fields(it) for it in items]
+    return success_response(
+        data={"items": sanitized},
+        message="Operational notifications retrieved",
+        request_id=get_request_id(request),
+    )

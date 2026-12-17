@@ -42,7 +42,14 @@ def create_volunteer(
         "maxTripsDay": payload.max_trips_day,
         "availabilitySlots": sorted(set(payload.availability_slots)),
         "cognitoSub": payload.cognito_sub,
+        "assignedTrainNumber": payload.assigned_train_number,
+        "boardingStationCode": (
+            payload.boarding_station_code.upper() if payload.boarding_station_code else None
+        ),
+        "skills": payload.skills,
+        "verificationStatus": "VERIFIED",
         "status": "AVAILABLE",
+        "ownerSub": ctx.sub,
         "synthetic": False,
         "version": 1,
         "createdAt": now,

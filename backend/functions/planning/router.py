@@ -19,7 +19,12 @@ from backend.shared.errors import (
     success_response,
 )
 from backend.shared.security import authorize_campaign_access
-from backend.shared.validation import PlanGenerateRequest, redact_sensitive_fields, utc_now_iso
+from backend.shared.validation import (
+    PlanGenerateRequest,
+    RouteCreateRequest,
+    redact_sensitive_fields,
+    utc_now_iso,
+)
 from optimizer.initial_planner.planner import solve_initial_plan
 from optimizer.verifier.verifier import verify_plan_independently
 
@@ -233,5 +238,69 @@ def get_plan(
             "pendingApprovals": pending_approvals,
         },
         message="Operational plan retrieved",
+        request_id=get_request_id(request),
+    )
+
+
+@router.post("/routes")
+def create_route(
+    request: Request,
+    payload: RouteCreateRequest,
+    ctx: AuthContext = Depends(require_permission(Permission.PLAN_GENERATE)),
+    repo: Repository = Depends(get_repository),
+):
+    """Register a centre-to-shelter logistics corridor for deterministic optimization."""
+    authorize_campaign_access(repo, ctx, payload.campaign_id)
+    req_id = get_request_id(request)
+    pk_camp = f"TENANT#{ctx.tenant_id}#CAMP#{payload.campaign_id}"
+    if repo.get_item(pk_camp, f"CENTRE#{payload.centre_id}") is None:
+        raise NotFoundError(f"Collection centre '{payload.centre_id}' not found")
+    if repo.get_item(pk_camp, f"SHELTER#{payload.shelter_id}") is None:
+        raise NotFoundError(f"Shelter '{payload.shelter_id}' not found")
+
+    rid = f"rte-{uuid4().hex[:8]}"
+    now = utc_now_iso()
+    item = {
+        "PK": pk_camp,
+        "SK": f"ROUTE#{rid}",
+        "GSI1PK": f"TENANT#{ctx.tenant_id}#CAMP#{payload.campaign_id}#TYPE#ROUTE",
+        "GSI1SK": f"ROUTE#{rid}",
+        "entityType": "ROUTE",
+        "routeId": rid,
+        "centreId": payload.centre_id,
+        "shelterId": payload.shelter_id,
+        "vehicleId": payload.vehicle_id,
+        "vehicleCapacity": payload.vehicle_capacity,
+        "travelMinutes": payload.travel_minutes,
+        "enabled": True,
+        "campaignId": payload.campaign_id,
+        "tenantId": ctx.tenant_id,
+        "createdAt": now,
+        "updatedAt": now,
+    }
+    repo.put_item(item, condition_expression="attribute_not_exists(PK) AND attribute_not_exists(SK)")
+    return success_response(
+        data={"route": item},
+        message="Delivery route registered",
+        request_id=req_id,
+        status_code=201,
+    )
+
+
+@router.get("/routes")
+def list_routes(
+    request: Request,
+    campaignId: str = Query(min_length=2),
+    ctx: AuthContext = Depends(require_permission(Permission.CAMPAIGN_READ)),
+    repo: Repository = Depends(get_repository),
+):
+    authorize_campaign_access(repo, ctx, campaignId)
+    routes, _ = repo.query(
+        pk_value=f"TENANT#{ctx.tenant_id}#CAMP#{campaignId}#TYPE#ROUTE",
+        index_name="GSI1",
+    )
+    return success_response(
+        data={"items": routes},
+        message="Routes retrieved",
         request_id=get_request_id(request),
     )

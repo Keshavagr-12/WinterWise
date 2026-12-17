@@ -68,9 +68,41 @@ def build_operational_digital_twin(
             location={"name": v.get("startLocation", "")},
             transportMode=v.get("transportMode", "VAN"),
             carryingCapacity=int(v.get("carryingCapacity", 0)),
+            assignedTrainNumber=v.get("assignedTrainNumber"),
+            boardingStationCode=v.get("boardingStationCode"),
             version=int(v.get("version", version)),
             updatedAt=v.get("updatedAt", updated_at),
         )
+        train_no = v.get("assignedTrainNumber")
+        if train_no:
+            tnode = f"TRAIN:{train_no}"
+            if tnode not in graph:
+                graph.add_node(
+                    tnode,
+                    id=train_no,
+                    type="RAILWAY_TRAIN",
+                    label=f"Train {train_no}",
+                    status="MONITORED",
+                    version=version,
+                    updatedAt=updated_at,
+                )
+            st_code = v.get("boardingStationCode")
+            if st_code:
+                snode = f"STATION:{st_code}"
+                if snode not in graph:
+                    graph.add_node(
+                        snode,
+                        id=st_code,
+                        type="RAILWAY_STATION",
+                        label=f"Station {st_code}",
+                        status="ACTIVE",
+                        version=version,
+                        updatedAt=updated_at,
+                    )
+                graph.add_edge(tnode, snode, relation="STOPS_AT")
+                graph.add_edge(snode, f"VOLUNTEER:{vid}", relation="CARRIES_VOLUNTEER")
+            else:
+                graph.add_edge(tnode, f"VOLUNTEER:{vid}", relation="CARRIES_VOLUNTEER")
 
     route_lookup = {r["routeId"]: r for r in routes}
 

@@ -52,6 +52,16 @@ class VerificationStatus(str, Enum):
     INVALID = "INVALID"
 
 
+class DataProvenanceTag(str, Enum):
+    LIVE_DATA = "LIVE_DATA"
+    MANUALLY_ENTERED = "MANUALLY_ENTERED"
+    VERIFIED_DATA = "VERIFIED_DATA"
+    UNVERIFIED_DATA = "UNVERIFIED_DATA"
+    STALE_DATA = "STALE_DATA"
+    UNAVAILABLE_DATA = "UNAVAILABLE_DATA"
+    ESTIMATED_DATA = "ESTIMATED_DATA"
+
+
 class CampaignCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     description: str = Field(default="", max_length=500)
@@ -72,10 +82,29 @@ class ShelterCreateRequest(BaseModel):
     beneficiaries: int = Field(gt=0)
     required_blankets: int = Field(ge=0, alias="requiredBlankets")
     current_stock: int = Field(ge=0, default=0, alias="currentStock")
+    minimum_stock_level: int = Field(ge=0, default=10, alias="minimumStockLevel")
     urgency: UrgencyLevel = UrgencyLevel.HIGH
     accessibility_needs: str = Field(default="Standard", alias="accessibilityNeeds")
     deadline_minutes: int = Field(gt=0, default=180, alias="deadlineMinutes")
     contact_handle: str = Field(default="Shelter-Lead", alias="contactHandle")
+    data_source: DataProvenanceTag = Field(
+        default=DataProvenanceTag.MANUALLY_ENTERED, alias="dataSource"
+    )
+
+    model_config = {"populate_by_name": True}
+
+
+class ShelterDemandUpdateRequest(BaseModel):
+    campaign_id: str = Field(min_length=2, alias="campaignId")
+    required_blankets: int = Field(ge=0, alias="requiredBlankets")
+    current_stock: int = Field(ge=0, alias="currentStock")
+    minimum_stock_level: int = Field(ge=0, default=10, alias="minimumStockLevel")
+    urgency: UrgencyLevel = UrgencyLevel.HIGH
+    deadline_minutes: int = Field(gt=0, default=180, alias="deadlineMinutes")
+    expected_version: int = Field(ge=1, alias="expectedVersion")
+    data_source: DataProvenanceTag = Field(
+        default=DataProvenanceTag.VERIFIED_DATA, alias="dataSource"
+    )
 
     model_config = {"populate_by_name": True}
 
@@ -93,6 +122,47 @@ class VolunteerCreateRequest(BaseModel):
         default_factory=lambda: [0, 1, 2, 3], alias="availabilitySlots"
     )
     cognito_sub: str | None = Field(default=None, alias="cognitoSub")
+    assigned_train_number: str | None = Field(default=None, max_length=8, alias="assignedTrainNumber")
+    boarding_station_code: str | None = Field(default=None, max_length=12, alias="boardingStationCode")
+    skills: list[str] = Field(default_factory=list)
+
+    model_config = {"populate_by_name": True}
+
+
+class CollectionCentreCreateRequest(BaseModel):
+    campaign_id: str = Field(min_length=2, alias="campaignId")
+    name: str = Field(min_length=2, max_length=120)
+    location: str = Field(min_length=2, max_length=160)
+    lat: float = 28.6139
+    lng: float = 77.2090
+    storage_capacity: int = Field(gt=0, default=1000, alias="storageCapacity")
+    initial_blankets: int = Field(ge=0, default=0, alias="initialBlankets")
+    operational_status: Literal["OPEN", "LIMITED", "CLOSED"] = Field(
+        default="OPEN", alias="operationalStatus"
+    )
+
+    model_config = {"populate_by_name": True}
+
+
+class InventoryReconcileRequest(BaseModel):
+    campaign_id: str = Field(min_length=2, alias="campaignId")
+    centre_id: str = Field(min_length=2, alias="centreId")
+    damaged_delta: int = Field(ge=0, default=0, alias="damagedDelta")
+    received_delta: int = Field(ge=0, default=0, alias="receivedDelta")
+    delivered_delta: int = Field(ge=0, default=0, alias="deliveredDelta")
+    expected_version: int = Field(ge=1, alias="expectedVersion")
+    notes: str = Field(default="", max_length=300)
+
+    model_config = {"populate_by_name": True}
+
+
+class RouteCreateRequest(BaseModel):
+    campaign_id: str = Field(min_length=2, alias="campaignId")
+    centre_id: str = Field(min_length=2, alias="centreId")
+    shelter_id: str = Field(min_length=2, alias="shelterId")
+    vehicle_id: str = Field(min_length=2, max_length=64, default="veh-standard", alias="vehicleId")
+    vehicle_capacity: int = Field(gt=0, default=120, alias="vehicleCapacity")
+    travel_minutes: int = Field(gt=0, default=30, alias="travelMinutes")
 
     model_config = {"populate_by_name": True}
 
