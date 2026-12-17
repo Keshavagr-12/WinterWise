@@ -19,6 +19,7 @@ import {
   VolunteersPage,
 } from "../features/operations/DomainPages.jsx";
 import { OverviewPage } from "../features/overview/OverviewPage.jsx";
+import { FogModeRailwayPage } from "../features/railway/FogModeRailwayPage.jsx";
 import { RecoveryWorkspacePage } from "../features/recovery/RecoveryWorkspacePage.jsx";
 import { CommandLayout } from "../layouts/CommandLayout.jsx";
 import { configureAmplifyAuth } from "../services/authConfig.js";
@@ -41,6 +42,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<OverviewPage />} />
           <Route path="/recovery-workspace" element={<RecoveryWorkspacePage />} />
+          <Route path="/fog-mode" element={<FogModeRailwayPage />} />
           <Route path="/campaigns" element={<CampaignsPage />} />
           <Route path="/shelters" element={<SheltersPage />} />
           <Route path="/volunteers" element={<VolunteersPage />} />

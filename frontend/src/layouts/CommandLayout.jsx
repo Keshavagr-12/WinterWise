@@ -14,6 +14,7 @@ import {
   MapPin,
   Settings,
   ShieldCheck,
+  Train,
   Truck,
   Users,
   Waves,
@@ -23,6 +24,7 @@ import { useWinterWiseStore } from "../stores/useWinterWiseStore.js";
 const NAV_ITEMS = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
   { to: "/recovery-workspace", label: "Recovery Workspace", icon: Activity, highlight: true },
+  { to: "/fog-mode", label: "FOG MODE (Rail)", icon: Train, highlight: true },
   { to: "/campaigns", label: "Campaigns", icon: MapPin },
   { to: "/shelters", label: "Shelters", icon: Box },
   { to: "/volunteers", label: "Volunteers", icon: Users },
@@ -39,7 +41,7 @@ const NAV_ITEMS = [
 ];
 
 export function CommandLayout({ children }) {
-  const { session, setSession, activeCampaignId, planData } = useWinterWiseStore();
+  const { session, logoutSession, activeCampaignId, planData, systemHealth, notifications } = useWinterWiseStore();
 
   return (
     <div className="flex min-h-screen bg-navy-950 text-slate-100">
@@ -73,7 +75,7 @@ export function CommandLayout({ children }) {
           <div className="font-medium text-slate-200">{session?.role}</div>
           <div className="truncate text-[11px] text-slate-400">{session?.sub}</div>
           <button
-            onClick={() => setSession(null)}
+            onClick={logoutSession}
             className="mt-2 flex items-center gap-1.5 text-red-300 hover:text-red-200"
           >
             <LogOut className="h-3.5 w-3.5" /> Sign out
@@ -93,8 +95,18 @@ export function CommandLayout({ children }) {
               </span>
             )}
           </div>
-          <div className="text-slate-400">
-            Tenant: <span className="font-mono text-slate-200">{session?.tenantId}</span>
+          <div className="flex flex-wrap items-center gap-2 text-slate-400">
+            {systemHealth?.components?.railwayLiveFeed && (
+              <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300">
+                Rail Live: {systemHealth.components.railwayLiveFeed.status}
+              </span>
+            )}
+            <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
+              Alerts: {notifications?.length || 0}
+            </span>
+            <span>
+              Tenant: <span className="font-mono text-slate-200">{session?.tenantId}</span>
+            </span>
           </div>
         </header>
         <main className="flex-1 p-5 overflow-y-auto">{children}</main>

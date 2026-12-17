@@ -1,14 +1,19 @@
 import { create } from "zustand";
 import { api } from "../services/apiClient.js";
+import { signOutCognito } from "../services/authConfig.js";
 
 export const useWinterWiseStore = create((set, get) => ({
   session: null,
+  systemHealth: null,
   campaigns: [],
   activeCampaignId: null,
   campaignDetails: null,
   shelters: [],
   volunteers: [],
   inventory: { centres: [], bundles: [], summary: {} },
+  routes: [],
+  notifications: [],
+  railwayProviders: [],
   activePlanId: null,
   planData: null,
   rippleImpact: null,
@@ -24,6 +29,26 @@ export const useWinterWiseStore = create((set, get) => ({
   lastUpdatedAt: null,
 
   setSession: (session) => set({ session }),
+  logoutSession: async () => {
+    const { session } = get();
+    try {
+      if (session) await api.logout(session).catch(() => {});
+      await signOutCognito().catch(() => {});
+    } finally {
+      set({
+        session: null,
+        campaigns: [],
+        activeCampaignId: null,
+        campaignDetails: null,
+        shelters: [],
+        volunteers: [],
+        inventory: { centres: [], bundles: [], summary: {} },
+        routes: [],
+        notifications: [],
+        planData: null,
+      });
+    }
+  },
   clearError: () => set({ error: null }),
   setActiveCampaignId: (id) => set({ activeCampaignId: id }),
 
@@ -32,24 +57,43 @@ export const useWinterWiseStore = create((set, get) => ({
     if (!session) return;
     set({ loading: true, error: null });
     try {
-      const camps = await api.listCampaigns(session);
+      const [health, camps, railHealth] = await Promise.all([
+        api.health().catch(() => null),
+        api.listCampaigns(session),
+        api.railwayProvidersHealth(session).catch(() => ({ providers: [] })),
+      ]);
       const list = camps.items || [];
       const cid =
         list.find((c) => c.campaignId === activeCampaignId)?.campaignId ||
         list[0]?.campaignId ||
-        activeCampaignId;
+        null;
 
-      if (!list.length) {
-        set({ campaigns: [], loading: false, lastUpdatedAt: new Date().toISOString() });
+      if (!list.length || !cid) {
+        set({
+          systemHealth: health,
+          railwayProviders: railHealth?.providers || [],
+          campaigns: [],
+          activeCampaignId: null,
+          campaignDetails: null,
+          shelters: [],
+          volunteers: [],
+          inventory: { centres: [], bundles: [], summary: {} },
+          routes: [],
+          notifications: [],
+          loading: false,
+          lastUpdatedAt: new Date().toISOString(),
+        });
         return;
       }
 
-      const [details, sh, vol, inv, aud] = await Promise.all([
+      const [details, sh, vol, inv, rtes, aud, notifs] = await Promise.all([
         api.getCampaign(session, cid),
         api.listShelters(session, cid),
         api.listVolunteers(session, cid),
         api.getInventory(session, cid),
+        api.listRoutes(session, cid).catch(() => ({ items: [] })),
         api.getAudit(session, cid, activePlanId || "", "replay"),
+        api.listNotifications(session, cid).catch(() => ({ items: [] })),
       ]);
 
       let planData = get().planData;
@@ -58,14 +102,18 @@ export const useWinterWiseStore = create((set, get) => ({
       }
 
       set({
+        systemHealth: health,
+        railwayProviders: railHealth?.providers || [],
         campaigns: list,
         activeCampaignId: cid,
         campaignDetails: details,
         shelters: sh.items || [],
         volunteers: vol.items || [],
         inventory: inv,
+        routes: rtes.items || [],
         auditEvents: aud.events || [],
         replayVersions: aud.planVersions || [],
+        notifications: notifs.items || [],
         planData,
         loading: false,
         lastUpdatedAt: new Date().toISOString(),
@@ -102,7 +150,7 @@ export const useWinterWiseStore = create((set, get) => ({
     }
   },
 
-  triggerFogDisruption: async ({ eventType, affectedEntityId, delayMinutes }) => {
+  triggerFogDisruption: async ({ eventType, affectedEntityId, delayMinutes, source = "OPERATOR_REPORTED" }) => {
     const { session, activeCampaignId, activePlanId } = get();
     if (!activePlanId) throw new Error("Generate an initial plan first");
     set({ loading: true, error: null });
@@ -113,7 +161,7 @@ export const useWinterWiseStore = create((set, get) => ({
         affectedEntityId,
         severity: "CRITICAL",
         delayMinutes: Number(delayMinutes),
-        source: "SIMULATED",
+        source,
         triggerLiveRecovery: true,
       });
       const [fullPlan, impact] = await Promise.all([

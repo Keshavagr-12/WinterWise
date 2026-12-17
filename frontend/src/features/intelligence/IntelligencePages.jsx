@@ -27,11 +27,13 @@ export function NetworkDigitalTwinPage() {
 }
 
 export function BreakMyPlanPage() {
-  const { runIsolatedWhatIf, lastSimulation, loading, error, clearError, lastUpdatedAt } =
+  const { volunteers, runIsolatedWhatIf, lastSimulation, loading, error, clearError, lastUpdatedAt } =
     useWinterWiseStore();
   const [delayMinutes, setDelayMinutes] = useState(60);
-  const [affectedEntityId, setAffectedEntityId] = useState("vol-ravi");
+  const [affectedEntityId, setAffectedEntityId] = useState(volunteers[0]?.volunteerId || "");
   const [disabledRoute, setDisabledRoute] = useState("");
+
+  const activeTarget = affectedEntityId || volunteers[0]?.volunteerId || "";
 
   return (
     <div className="space-y-4">
@@ -42,13 +44,16 @@ export function BreakMyPlanPage() {
       <StateBanner loading={loading} error={error} onDismiss={clearError} lastUpdatedAt={lastUpdatedAt} />
       <div className="flex flex-wrap gap-3 rounded-xl border border-slate-800 bg-navy-900 p-4 text-xs">
         <select
-          value={affectedEntityId}
+          value={activeTarget}
           onChange={(e) => setAffectedEntityId(e.target.value)}
           className="rounded border border-slate-700 bg-navy-950 px-3 py-1.5"
         >
-          <option value="vol-ravi">Volunteer Ravi (Train Delay)</option>
-          <option value="vol-ananya">Volunteer Ananya</option>
-          <option value="vol-arjun">Volunteer Arjun</option>
+          {volunteers.map((v) => (
+            <option key={v.volunteerId} value={v.volunteerId}>
+              {v.nameHandle} ({v.transportMode})
+            </option>
+          ))}
+          {!volunteers.length && <option value="">No volunteers registered</option>}
         </select>
         <select
           value={delayMinutes}
@@ -62,22 +67,23 @@ export function BreakMyPlanPage() {
           ))}
         </select>
         <input
-          placeholder="Optional disabled route (e.g. rte-01)"
+          placeholder="Optional disabled route ID"
           value={disabledRoute}
           onChange={(e) => setDisabledRoute(e.target.value)}
           className="rounded border border-slate-700 bg-navy-950 px-3 py-1.5"
         />
         <button
+          disabled={!activeTarget}
           onClick={() =>
             runIsolatedWhatIf({
               name: `What-If +${delayMinutes}m`,
               eventType: "TRAIN_DELAY",
-              affectedEntityId,
+              affectedEntityId: activeTarget,
               delayMinutes,
               disabledRouteIds: disabledRoute ? [disabledRoute] : [],
             })
           }
-          className="rounded bg-amber-500 px-3.5 py-1.5 font-semibold text-slate-950"
+          className="rounded bg-amber-500 px-3.5 py-1.5 font-semibold text-slate-950 disabled:opacity-40"
         >
           Run Isolated Simulation
         </button>
@@ -285,14 +291,68 @@ export function ReplayPage() {
 }
 
 export function SettingsPage() {
-  const { session } = useWinterWiseStore();
+  const { session, systemHealth, railwayProviders, notifications } = useWinterWiseStore();
   return (
-    <div className="space-y-3 rounded-xl border border-slate-800 bg-navy-900 p-5 text-xs">
-      <h1 className="text-lg font-bold text-white">Settings &amp; Security Context</h1>
-      <div>Caller Identity: {session?.sub}</div>
-      <div>Role: {session?.role}</div>
-      <div>Tenant: {session?.tenantId}</div>
-      <div>Auth Mode: {session?.mode}</div>
+    <div className="space-y-4 text-xs">
+      <div className="space-y-2 rounded-xl border border-slate-800 bg-navy-900 p-5">
+        <h1 className="text-lg font-bold text-white">System Health, Security &amp; Notifications</h1>
+        <div className="grid gap-2 md:grid-cols-2">
+          <div>Caller Identity: <span className="font-mono text-white">{session?.sub}</span></div>
+          <div>Primary Role: <span className="text-amber-300 font-semibold">{session?.role}</span></div>
+          <div>Tenant Organization: <span className="font-mono text-white">{session?.tenantId}</span></div>
+          <div>Auth Mode: {session?.mode}</div>
+        </div>
+      </div>
+
+      {systemHealth && (
+        <div className="space-y-2 rounded-xl border border-slate-800 bg-navy-900 p-5">
+          <h2 className="text-sm font-semibold text-white">Subsystem &amp; Integration Health</h2>
+          <div className="grid gap-2 md:grid-cols-4">
+            <div className="rounded border border-slate-800 bg-navy-950 p-3">
+              <div className="text-slate-400">Platform Overall</div>
+              <div className="font-semibold text-emerald-300">{systemHealth.status}</div>
+            </div>
+            <div className="rounded border border-slate-800 bg-navy-950 p-3">
+              <div className="text-slate-400">Database ({systemHealth.components?.database?.backend})</div>
+              <div className="font-semibold text-emerald-300">{systemHealth.components?.database?.status}</div>
+            </div>
+            <div className="rounded border border-slate-800 bg-navy-950 p-3">
+              <div className="text-slate-400">Railway Live Feed</div>
+              <div className="font-semibold text-amber-300">{systemHealth.components?.railwayLiveFeed?.status}</div>
+            </div>
+            <div className="rounded border border-slate-800 bg-navy-950 p-3">
+              <div className="text-slate-400">AI Assistant</div>
+              <div className="font-semibold text-sky-300">{systemHealth.components?.aiAssistant?.mode}</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {railwayProviders?.length > 0 && (
+        <div className="space-y-2 rounded-xl border border-slate-800 bg-navy-900 p-5">
+          <h2 className="text-sm font-semibold text-white">Railway Connectors</h2>
+          {railwayProviders.map((p) => (
+            <div key={p.providerId} className="flex justify-between rounded border border-slate-800 bg-navy-950 p-2.5">
+              <span>{p.providerName}</span>
+              <span className="font-mono text-amber-300">{p.status}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="space-y-2 rounded-xl border border-slate-800 bg-navy-900 p-5">
+        <h2 className="text-sm font-semibold text-white">Dispatched Stakeholder Notifications ({notifications.length})</h2>
+        {!notifications.length ? (
+          <p className="text-slate-400">No operational alerts or SNS notifications have been dispatched in this campaign.</p>
+        ) : (
+          notifications.map((n) => (
+            <div key={n.notificationId || n.SK} className="flex justify-between rounded border border-slate-800 bg-navy-950 p-2.5">
+              <span className="text-amber-300 font-semibold">{n.notificationType}</span>
+              <span className="text-slate-400 font-mono">{n.sentAt || n.createdAt}</span>
+            </div>
+          ))
+        )}
+      </div>
     </div>
   );
 }

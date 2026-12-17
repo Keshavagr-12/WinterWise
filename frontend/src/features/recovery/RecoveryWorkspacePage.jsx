@@ -24,7 +24,7 @@ export function RecoveryWorkspacePage() {
   } = useWinterWiseStore();
 
   const [eventType, setEventType] = useState("TRAIN_DELAY");
-  const [affectedEntityId, setAffectedEntityId] = useState("vol-ravi");
+  const [affectedEntityId, setAffectedEntityId] = useState(volunteers[0]?.volunteerId || "");
   const [delayMinutes, setDelayMinutes] = useState(45);
   const [selectedCandId, setSelectedCandId] = useState("");
   const [comment, setComment] = useState("Approved after independent verification");
