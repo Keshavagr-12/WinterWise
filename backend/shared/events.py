@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 from typing import Any
 from uuid import uuid4
 
-from backend.shared.config import Settings, get_settings
+from backend.shared.config import get_settings
 from backend.shared.validation import utc_now_iso
 
 
@@ -86,8 +86,8 @@ class AwsEventBus(EventBus):
 _LOCAL_BUS = LocalEventBus()
 
 
-def get_event_bus(settings: Settings | None = None) -> EventBus:
-    cfg = settings or get_settings()
+def get_event_bus() -> EventBus:
+    cfg = get_settings()
     if cfg.winterwise_env == "aws":
         return AwsEventBus(bus_name=cfg.event_bus_name, region_name=cfg.aws_region)
     return _LOCAL_BUS

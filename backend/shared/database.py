@@ -9,7 +9,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
 
-from backend.shared.config import Settings, get_settings
+from backend.shared.config import get_settings
 from backend.shared.errors import ConflictError
 
 
@@ -476,9 +476,9 @@ class AwsDynamoRepository(Repository):
 _LOCAL_REPO_SINGLETON = LocalDynamoRepository()
 
 
-def get_repository(settings: Settings | None = None) -> Repository:
+def get_repository() -> Repository:
     """Return configured repository (LocalDynamoRepository in local mode, AWS in dynamodb mode)."""
-    cfg = settings or get_settings()
+    cfg = get_settings()
     if cfg.storage_backend == "dynamodb":
         return AwsDynamoRepository(table_name=cfg.core_table_name, region_name=cfg.aws_region)
     return _LOCAL_REPO_SINGLETON

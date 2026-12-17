@@ -3,6 +3,12 @@
 from fastapi import Depends, FastAPI, Request
 from mangum import Mangum
 
+from backend.functions.audit.router import router as audit_router
+from backend.functions.campaigns.router import router as campaigns_router
+from backend.functions.claims.router import router as claims_router
+from backend.functions.inventory.router import router as inventory_router
+from backend.functions.shelters.router import router as shelters_router
+from backend.functions.volunteers.router import router as volunteers_router
 from backend.shared.config import Settings, get_settings
 from backend.shared.errors import get_request_id, register_exception_handlers, success_response
 
@@ -27,5 +33,12 @@ def health_check(request: Request, settings: Settings = Depends(get_settings)):
         request_id=get_request_id(request),
     )
 
+
+app.include_router(campaigns_router)
+app.include_router(shelters_router)
+app.include_router(volunteers_router)
+app.include_router(inventory_router)
+app.include_router(claims_router)
+app.include_router(audit_router)
 
 lambda_handler = Mangum(app)
