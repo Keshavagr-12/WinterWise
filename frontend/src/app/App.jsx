@@ -1,19 +1,62 @@
-import React from "react";
+import React, { useEffect } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { LoginPage } from "../features/auth/LoginPage.jsx";
+import {
+  ApprovalsPage,
+  AssistantPage,
+  BreakMyPlanPage,
+  NetworkDigitalTwinPage,
+  ReplayPage,
+  RippleViewPage,
+  SettingsPage,
+  VerificationPage,
+} from "../features/intelligence/IntelligencePages.jsx";
+import {
+  CampaignsPage,
+  InventoryPage,
+  PlanningPage,
+  SheltersPage,
+  VolunteersPage,
+} from "../features/operations/DomainPages.jsx";
+import { OverviewPage } from "../features/overview/OverviewPage.jsx";
+import { RecoveryWorkspacePage } from "../features/recovery/RecoveryWorkspacePage.jsx";
+import { CommandLayout } from "../layouts/CommandLayout.jsx";
+import { configureAmplifyAuth } from "../services/authConfig.js";
+import { useWinterWiseStore } from "../stores/useWinterWiseStore.js";
 
 export default function App() {
+  const { session } = useWinterWiseStore();
+
+  useEffect(() => {
+    configureAmplifyAuth();
+  }, []);
+
+  if (!session) {
+    return <LoginPage />;
+  }
+
   return (
-    <div className="min-h-screen bg-navy-950 text-slate-100 flex items-center justify-center p-8">
-      <div className="max-w-xl rounded-xl border border-slate-800 bg-navy-900 p-6 shadow-lg">
-        <span className="inline-block rounded bg-amber-500/20 px-2.5 py-1 text-xs font-semibold text-amber-300">
-          WINTERWISE COMMAND CENTRE
-        </span>
-        <h1 className="mt-3 text-2xl font-bold tracking-tight">
-          Self-Repairing Humanitarian Logistics
-        </h1>
-        <p className="mt-2 text-sm text-slate-400">
-          Foundation scaffold initialized. Blanket Run, Fog Mode, and Self-Repairing Recovery Workspace will connect in Phase 8.
-        </p>
-      </div>
-    </div>
+    <BrowserRouter>
+      <CommandLayout>
+        <Routes>
+          <Route path="/" element={<OverviewPage />} />
+          <Route path="/recovery-workspace" element={<RecoveryWorkspacePage />} />
+          <Route path="/campaigns" element={<CampaignsPage />} />
+          <Route path="/shelters" element={<SheltersPage />} />
+          <Route path="/volunteers" element={<VolunteersPage />} />
+          <Route path="/inventory" element={<InventoryPage />} />
+          <Route path="/planning" element={<PlanningPage />} />
+          <Route path="/network" element={<NetworkDigitalTwinPage />} />
+          <Route path="/break-my-plan" element={<BreakMyPlanPage />} />
+          <Route path="/ripple" element={<RippleViewPage />} />
+          <Route path="/verification" element={<VerificationPage />} />
+          <Route path="/approvals" element={<ApprovalsPage />} />
+          <Route path="/assistant" element={<AssistantPage />} />
+          <Route path="/replay" element={<ReplayPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </CommandLayout>
+    </BrowserRouter>
   );
 }
