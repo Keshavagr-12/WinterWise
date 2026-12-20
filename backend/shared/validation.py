@@ -199,6 +199,7 @@ class ClaimRequest(BaseModel):
 class PlanGenerateRequest(BaseModel):
     campaign_id: str = Field(min_length=2, alias="campaignId")
     horizon_minutes: int = Field(ge=60, le=720, default=240, alias="horizonMinutes")
+    strict_demand: bool = Field(default=False, alias="strictDemand")
 
     model_config = {"populate_by_name": True}
 

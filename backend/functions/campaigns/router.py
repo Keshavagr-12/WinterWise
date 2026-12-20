@@ -108,6 +108,7 @@ def get_campaign_details(
     bundles, _ = repo.query(f"TENANT#{tid}#CAMP#{campaign_id}#TYPE#BUNDLE", index_name="GSI1")
     plans, _ = repo.query(f"TENANT#{tid}#CAMP#{campaign_id}#TYPE#PLAN", index_name="GSI1")
 
+    plans.sort(key=lambda p: str(p.get("updatedAt") or p.get("createdAt") or ""), reverse=True)
     stats = {
         "shelterCount": len(shelters),
         "centreCount": len(centres),
@@ -117,6 +118,7 @@ def get_campaign_details(
         "totalShortage": sum(int(s.get("shortage", 0)) for s in shelters),
         "totalCentreStock": sum(int(c.get("availableBlankets", 0)) for c in centres),
         "activePlanCount": len(plans),
+        "latestPlanId": plans[0]["planId"] if plans else None,
     }
     return success_response(
         data={"campaign": campaign, "stats": stats},

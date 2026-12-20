@@ -171,7 +171,7 @@ export function ApprovalsPage() {
               {a.approvalId} · Status: {a.status} · Source v{a.sourceVersion}
             </div>
             <div>Expires: {a.expiresAt}</div>
-            {session?.role === "Coordinator" && (
+            {["Coordinator", "OPERATIONS_ADMIN", "SUPER_ADMIN"].includes(session?.role) && (
               <button
                 onClick={() =>
                   submitApprovalDecision({

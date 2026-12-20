@@ -50,7 +50,15 @@ export const useWinterWiseStore = create((set, get) => ({
     }
   },
   clearError: () => set({ error: null }),
-  setActiveCampaignId: (id) => set({ activeCampaignId: id }),
+  setActiveCampaignId: (id) =>
+    set({
+      activeCampaignId: id,
+      activePlanId: null,
+      planData: null,
+      rippleImpact: null,
+      recoveryOptions: [],
+      recoveryRunId: null,
+    }),
 
   refreshCampaignWorkspace: async () => {
     const { session, activeCampaignId, activePlanId } = get();
@@ -96,9 +104,10 @@ export const useWinterWiseStore = create((set, get) => ({
         api.listNotifications(session, cid).catch(() => ({ items: [] })),
       ]);
 
-      let planData = get().planData;
-      if (activePlanId) {
-        planData = await api.getPlan(session, activePlanId, cid);
+      const resolvedPlanId = activePlanId || details?.stats?.latestPlanId || null;
+      let planData = null;
+      if (resolvedPlanId) {
+        planData = await api.getPlan(session, resolvedPlanId, cid).catch(() => null);
       }
 
       set({
@@ -106,6 +115,7 @@ export const useWinterWiseStore = create((set, get) => ({
         railwayProviders: railHealth?.providers || [],
         campaigns: list,
         activeCampaignId: cid,
+        activePlanId: planData?.plan?.planId || resolvedPlanId,
         campaignDetails: details,
         shelters: sh.items || [],
         volunteers: vol.items || [],
@@ -123,13 +133,14 @@ export const useWinterWiseStore = create((set, get) => ({
     }
   },
 
-  generateInitialPlan: async () => {
+  generateInitialPlan: async ({ strictDemand = false } = {}) => {
     const { session, activeCampaignId } = get();
     set({ loading: true, error: null });
     try {
       const data = await api.generatePlan(session, {
         campaignId: activeCampaignId,
         horizonMinutes: 240,
+        strictDemand,
       });
       const pid = data.plan.planId;
       const fullPlan = await api.getPlan(session, pid, activeCampaignId);

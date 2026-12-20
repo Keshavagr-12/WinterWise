@@ -42,20 +42,44 @@ def generate_initial_plan(
     authorize_campaign_access(repo, ctx, payload.campaign_id)
     req_id = get_request_id(request)
     records = load_campaign_records(repo, ctx.tenant_id, payload.campaign_id)
+    if not records["centres"]:
+        raise ValidationDomainError(
+            "Cannot generate plan: register at least one Collection Centre first",
+            code="MISSING_CENTRES",
+        )
+    if not records["shelters"]:
+        raise ValidationDomainError(
+            "Cannot generate plan: register at least one Shelter with demand first",
+            code="MISSING_SHELTERS",
+        )
+    if not records["volunteers"]:
+        raise ValidationDomainError(
+            "Cannot generate plan: register at least one available Volunteer first",
+            code="MISSING_VOLUNTEERS",
+        )
+    enabled_routes = [r for r in records["routes"] if r.get("enabled", True)]
+    if not enabled_routes:
+        raise ValidationDomainError(
+            "Cannot generate plan: register at least one Centre-to-Shelter Route first",
+            code="MISSING_ROUTES",
+        )
+
     plan_id = f"plan-{uuid4().hex[:8]}"
     problem = build_problem_from_records(
         campaign_id=payload.campaign_id,
         records=records,
         source_version=1,
-        strict_demand=True,
+        strict_demand=payload.strict_demand,
         horizon_minutes=payload.horizon_minutes,
     )
 
     result = solve_initial_plan(problem, plan_id=plan_id)
     if result.status not in {"OPTIMAL", "FEASIBLE"}:
+        diag = result.infeasibility
+        recs = "; ".join(diag.recommended_additional_resources) if diag else "Check constraints"
         raise ValidationDomainError(
             f"Initial planning infeasible ({result.status}): "
-            f"{result.infeasibility.reason if result.infeasibility else 'Check constraints'}",
+            f"{diag.reason if diag else 'Check constraints'} — {recs}",
             code="PLAN_INFEASIBLE",
         )
 
@@ -187,6 +211,27 @@ def generate_initial_plan(
         message="Initial distribution plan generated and verified",
         request_id=req_id,
         status_code=201,
+    )
+
+
+@router.get("/plans")
+def list_plans(
+    request: Request,
+    campaignId: str = Query(min_length=2),
+    ctx: AuthContext = Depends(require_permission(Permission.CAMPAIGN_READ)),
+    repo: Repository = Depends(get_repository),
+):
+    """List operational plans for a campaign sorted newest-first."""
+    authorize_campaign_access(repo, ctx, campaignId)
+    plans, _ = repo.query(
+        pk_value=f"TENANT#{ctx.tenant_id}#CAMP#{campaignId}#TYPE#PLAN",
+        index_name="GSI1",
+    )
+    plans.sort(key=lambda p: str(p.get("updatedAt") or p.get("createdAt") or ""), reverse=True)
+    return success_response(
+        data={"items": plans},
+        message="Operational plans retrieved",
+        request_id=get_request_id(request),
     )
 
 

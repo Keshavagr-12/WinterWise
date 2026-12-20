@@ -10,6 +10,9 @@ export function OverviewPage() {
     campaigns,
     campaignDetails,
     shelters,
+    volunteers,
+    routes,
+    inventory,
     planData,
     loading,
     error,
@@ -24,6 +27,13 @@ export function OverviewPage() {
   }, []);
 
   const stats = campaignDetails?.stats || {};
+  const readyForPlan = Boolean(
+    campaigns.length &&
+      inventory.centres?.length &&
+      shelters.length &&
+      volunteers.length &&
+      routes.length
+  );
   const chartData = shelters.map((s) => ({
     name: s.name || s.shelterId,
     demand: s.requiredBlankets,
@@ -46,16 +56,29 @@ export function OverviewPage() {
           >
             Manage Campaigns
           </button>
-          <button
-            onClick={async () => {
-              await generateInitialPlan();
-              navigate("/recovery-workspace");
-            }}
-            disabled={!campaigns.length}
-            className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
-          >
-            Generate Plan & Open Recovery Workspace
-          </button>
+          {readyForPlan ? (
+            <button
+              onClick={async () => {
+                try {
+                  await generateInitialPlan();
+                  navigate("/recovery-workspace");
+                } catch {
+                  // Error banner already updated in store
+                }
+              }}
+              className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+            >
+              Generate Plan &amp; Open Recovery Workspace
+            </button>
+          ) : (
+            <button
+              onClick={() => navigate("/planning")}
+              disabled={!campaigns.length}
+              className="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-40"
+            >
+              Setup Centres, Shelters &amp; Routes
+            </button>
+          )}
         </div>
       </div>
 
@@ -144,8 +167,9 @@ export function OverviewPage() {
                 </div>
               ) : (
                 <p className="text-xs text-slate-400">
-                  Seeded and ready. Click &ldquo;Generate Plan &amp; Open Recovery Workspace&rdquo; to
-                  compute the deterministic OR-Tools baseline distribution.
+                  {readyForPlan
+                    ? "Centres, shelters, volunteers, and routes are ready. Click \"Generate Plan\" to compute the OR-Tools baseline distribution."
+                    : `Setup checklist: Centres (${inventory.centres?.length || 0}) · Shelters (${shelters.length}) · Volunteers (${volunteers.length}) · Routes (${routes.length}). Complete setup in Planning first.`}
                 </p>
               )}
             </div>

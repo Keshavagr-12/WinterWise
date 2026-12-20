@@ -973,6 +973,9 @@ Resources:
         GeneratePlan:
           Type: HttpApi
           Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /plans/generate, Method: POST }
+        ListPlans:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /plans, Method: GET }
         GetPlan:
           Type: HttpApi
           Properties: { ApiId: !Ref WinterWiseHttpApi, Path: /plans/{plan_id}, Method: GET }

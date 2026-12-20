@@ -102,6 +102,8 @@ export const api = {
   createRoute: (session, payload) =>
     apiRequest("/routes", { method: "POST", body: payload, session }),
 
+  listPlans: (session, campaignId) =>
+    apiRequest(`/plans?campaignId=${encodeURIComponent(campaignId)}`, { session }),
   generatePlan: (session, payload) =>
     apiRequest("/plans/generate", { method: "POST", body: payload, session }),
   getPlan: (session, planId, campaignId) =>

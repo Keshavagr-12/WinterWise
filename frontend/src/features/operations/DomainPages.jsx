@@ -424,59 +424,183 @@ export function InventoryPage() {
 }
 
 export function PlanningPage() {
-  const { session, activeCampaignId, inventory, shelters, routes, planData, generateInitialPlan, refreshCampaignWorkspace, loading, error, clearError, lastUpdatedAt } =
-    useWinterWiseStore();
+  const {
+    session,
+    activeCampaignId,
+    inventory,
+    shelters,
+    volunteers,
+    routes,
+    planData,
+    generateInitialPlan,
+    refreshCampaignWorkspace,
+    loading,
+    error,
+    clearError,
+    lastUpdatedAt,
+  } = useWinterWiseStore();
   const assignments = planData?.currentSnapshot?.assignments || [];
 
   const [centreId, setCentreId] = useState("");
   const [shelterId, setShelterId] = useState("");
+  const [vehicleId, setVehicleId] = useState("veh-van-1");
+  const [vehicleCapacity, setVehicleCapacity] = useState(150);
   const [travelMin, setTravelMin] = useState(30);
+  const [strictDemand, setStrictDemand] = useState(false);
+  const [localErr, setLocalErr] = useState(null);
+
+  const centres = inventory.centres || [];
+  const activeCentre = centreId || centres[0]?.centreId || "";
+  const activeShelter = shelterId || shelters[0]?.shelterId || "";
+  const readyToSolve = Boolean(activeCampaignId && centres.length && shelters.length && volunteers.length && routes.length);
 
   const createRoute = async (e) => {
     e.preventDefault();
-    const c = centreId || inventory.centres?.[0]?.centreId;
-    const s = shelterId || shelters[0]?.shelterId;
-    if (!c || !s) return;
-    await api.createRoute(session, {
-      campaignId: activeCampaignId,
-      centreId: c,
-      shelterId: s,
-      travelMinutes: Number(travelMin) || 30,
-    });
-    await refreshCampaignWorkspace();
+    setLocalErr(null);
+    if (!activeCentre || !activeShelter) {
+      setLocalErr("Select both a Collection Centre and a Shelter.");
+      return;
+    }
+    try {
+      await api.createRoute(session, {
+        campaignId: activeCampaignId,
+        centreId: activeCentre,
+        shelterId: activeShelter,
+        vehicleId: vehicleId.trim() || "veh-van-1",
+        vehicleCapacity: Number(vehicleCapacity) || 120,
+        travelMinutes: Number(travelMin) || 30,
+      });
+      await refreshCampaignWorkspace();
+    } catch (ex) {
+      setLocalErr(ex.message);
+    }
   };
+
+  const handleGenerate = async () => {
+    setLocalErr(null);
+    try {
+      await generateInitialPlan({ strictDemand });
+    } catch (ex) {
+      setLocalErr(ex.message);
+    }
+  };
+
+  const metrics = planData?.currentSnapshot?.metrics || planData?.plan?.metrics || {};
+  const verification = planData?.currentSnapshot?.verification;
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold text-white">Distribution Planner &amp; Routes (OR-Tools)</h1>
-        <button
-          onClick={generateInitialPlan}
-          disabled={!routes.length}
-          className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 disabled:opacity-40"
-        >
-          Generate Initial Plan
-        </button>
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <label className="flex items-center gap-1.5 text-slate-300">
+            <input
+              type="checkbox"
+              checked={strictDemand}
+              onChange={(e) => setStrictDemand(e.target.checked)}
+              className="rounded border-slate-700 bg-navy-950"
+            />
+            Require 100% Demand Fulfilled
+          </label>
+          <button
+            onClick={handleGenerate}
+            disabled={!readyToSolve || loading}
+            className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
+          >
+            {loading ? "Solving..." : "Generate Initial Plan"}
+          </button>
+        </div>
       </div>
-      <StateBanner loading={loading} error={error} onDismiss={clearError} lastUpdatedAt={lastUpdatedAt} />
+
+      <StateBanner loading={loading} error={localErr || error} onDismiss={() => { setLocalErr(null); clearError(); }} lastUpdatedAt={lastUpdatedAt} />
+
+      {/* Pre-Flight Operational Readiness Bar */}
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4 text-xs">
+        {[
+          ["Collection Centres", centres.length, "Need ≥ 1 in Inventory"],
+          ["Shelters", shelters.length, "Need ≥ 1 in Shelters"],
+          ["Volunteers", volunteers.length, "Need ≥ 1 in Volunteers"],
+          ["Delivery Routes", routes.length, "Register ≥ 1 below"],
+        ].map(([label, count, hint]) => (
+          <div
+            key={label}
+            className={`rounded-lg border p-3 ${
+              count > 0 ? "border-emerald-500/30 bg-emerald-500/10" : "border-amber-500/30 bg-amber-500/10"
+            }`}
+          >
+            <div className="font-semibold text-white">
+              {label}: {count} {count > 0 ? "✓" : "⚠"}
+            </div>
+            <div className="text-[11px] text-slate-300">{count > 0 ? "Ready" : hint}</div>
+          </div>
+        ))}
+      </div>
 
       {activeCampaignId && (
-        <form onSubmit={createRoute} className="flex flex-wrap gap-2 rounded-xl border border-slate-800 bg-navy-900 p-4 text-xs">
-          <select value={centreId || inventory.centres?.[0]?.centreId || ""} onChange={(e) => setCentreId(e.target.value)} className="rounded border border-slate-700 bg-navy-950 px-2.5 py-1.5 text-white">
-            {(inventory.centres || []).map((c) => (
-              <option key={c.centreId} value={c.centreId}>{c.name}</option>
+        <form onSubmit={createRoute} className="grid gap-2 rounded-xl border border-slate-800 bg-navy-900 p-4 text-xs md:grid-cols-6">
+          <select value={activeCentre} onChange={(e) => setCentreId(e.target.value)} className="rounded border border-slate-700 bg-navy-950 px-2.5 py-1.5 text-white">
+            {centres.map((c) => (
+              <option key={c.centreId} value={c.centreId}>{c.name} ({c.availableBlankets} blk)</option>
             ))}
+            {!centres.length && <option value="">No centres</option>}
           </select>
-          <select value={shelterId || shelters[0]?.shelterId || ""} onChange={(e) => setShelterId(e.target.value)} className="rounded border border-slate-700 bg-navy-950 px-2.5 py-1.5 text-white">
+          <select value={activeShelter} onChange={(e) => setShelterId(e.target.value)} className="rounded border border-slate-700 bg-navy-950 px-2.5 py-1.5 text-white">
             {shelters.map((s) => (
-              <option key={s.shelterId} value={s.shelterId}>{s.name}</option>
+              <option key={s.shelterId} value={s.shelterId}>{s.name} (need {s.requiredBlankets})</option>
             ))}
+            {!shelters.length && <option value="">No shelters</option>}
           </select>
-          <input type="number" min={5} value={travelMin} onChange={(e) => setTravelMin(e.target.value)} className="w-24 rounded border border-slate-700 bg-navy-950 px-2.5 py-1.5 text-white" />
-          <button disabled={!inventory.centres?.length || !shelters.length} className="rounded bg-sky-500 px-3 py-1.5 font-semibold text-slate-950 disabled:opacity-40">
-            Register Delivery Route ({routes.length})
+          <input value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} placeholder="Vehicle ID" className="rounded border border-slate-700 bg-navy-950 px-2.5 py-1.5 text-white" />
+          <input type="number" min={1} value={vehicleCapacity} onChange={(e) => setVehicleCapacity(e.target.value)} placeholder="Vehicle Cap" title="Max blankets per trip" className="rounded border border-slate-700 bg-navy-950 px-2.5 py-1.5 text-white" />
+          <input type="number" min={5} value={travelMin} onChange={(e) => setTravelMin(e.target.value)} placeholder="Travel Min" title="Travel minutes" className="rounded border border-slate-700 bg-navy-950 px-2.5 py-1.5 text-white" />
+          <button disabled={!centres.length || !shelters.length} className="rounded bg-sky-500 px-3 py-1.5 font-semibold text-slate-950 disabled:opacity-40">
+            + Register Route
           </button>
         </form>
+      )}
+
+      {/* Registered Routes Summary */}
+      {routes.length > 0 && (
+        <div className="rounded-xl border border-slate-800 bg-navy-900 p-4 text-xs space-y-2">
+          <div className="font-semibold text-slate-200">Registered Logistics Corridors ({routes.length})</div>
+          <div className="grid gap-2 md:grid-cols-3">
+            {routes.map((r) => (
+              <div key={r.routeId} className="rounded border border-slate-800 bg-navy-950 p-2.5">
+                <div className="font-mono text-white">{r.routeId} · {r.vehicleId}</div>
+                <div className="text-slate-400">
+                  {r.centreId} → {r.shelterId} · Cap {r.vehicleCapacity} · {r.travelMinutes}m
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Active Plan Metrics Banner */}
+      {planData?.plan && (
+        <div className="rounded-xl border border-emerald-500/30 bg-navy-900 p-4 text-xs space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-white">
+              Plan <span className="font-mono">{planData.plan.planId}</span> · v{planData.plan.activeVersion} · Solver:{" "}
+              <span className="text-emerald-300">{planData.plan.solverStatus}</span>
+            </span>
+            <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-300">
+              Verifier: {planData.plan.verificationStatus}
+            </span>
+          </div>
+          <div className="text-slate-300">
+            Delivered: <strong>{metrics.total_delivered ?? 0}</strong> / Demand: <strong>{metrics.total_demand ?? 0}</strong> · Unmet:{" "}
+            <strong className={metrics.unmet_demand > 0 ? "text-amber-300" : "text-emerald-300"}>
+              {metrics.unmet_demand ?? 0}
+            </strong>{" "}
+            · Trips Assigned: <strong>{assignments.length}</strong>
+          </div>
+          {verification?.warnings?.length > 0 && (
+            <div className="text-amber-300">
+              Warnings: {verification.warnings.join(" | ")}
+            </div>
+          )}
+        </div>
       )}
 
       <div className="overflow-x-auto rounded-xl border border-slate-800 bg-navy-900">
@@ -504,6 +628,15 @@ export function PlanningPage() {
                 </td>
               </tr>
             ))}
+            {!assignments.length && (
+              <tr>
+                <td colSpan={6} className="p-6 text-center text-slate-400">
+                  {planData?.plan
+                    ? "Plan generated with 0 assignments (check shelter demand > 0 and volunteer/centre availability)."
+                    : "Complete the 4 setup checks above and click Generate Initial Plan."}
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

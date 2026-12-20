@@ -1,15 +1,20 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CheckCircle2, Flame, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { DelhiMap } from "../../components/DelhiMap.jsx";
 import { DigitalTwinGraph } from "../../components/DigitalTwinGraph.jsx";
 import { EmptyState, SimulatedBadge, StateBanner } from "../../components/StateBanner.jsx";
+import { api } from "../../services/apiClient.js";
 import { useWinterWiseStore } from "../../stores/useWinterWiseStore.js";
 
 export function RecoveryWorkspacePage() {
+  const navigate = useNavigate();
   const {
     session,
+    activeCampaignId,
     volunteers,
     shelters,
+    routes,
     inventory,
     planData,
     rippleImpact,
@@ -24,26 +29,80 @@ export function RecoveryWorkspacePage() {
   } = useWinterWiseStore();
 
   const [eventType, setEventType] = useState("TRAIN_DELAY");
-  const [affectedEntityId, setAffectedEntityId] = useState(volunteers[0]?.volunteerId || "");
+  const [affectedEntityId, setAffectedEntityId] = useState("");
   const [delayMinutes, setDelayMinutes] = useState(45);
+  const [disruptionSource, setDisruptionSource] = useState("OPERATOR_REPORTED");
   const [selectedCandId, setSelectedCandId] = useState("");
   const [comment, setComment] = useState("Approved after independent verification");
+  const [localOptions, setLocalOptions] = useState([]);
+  const [localErr, setLocalErr] = useState(null);
 
   const activeAssignments = planData?.currentSnapshot?.assignments || [];
   const pendingApproval = planData?.pendingApprovals?.[0] || null;
+  const optionsList = recoveryOptions.length ? recoveryOptions : localOptions;
+
+  useEffect(() => {
+    if (
+      session &&
+      activeCampaignId &&
+      planData?.plan?.planId &&
+      pendingApproval?.recoveryRunId &&
+      !recoveryOptions.length
+    ) {
+      api
+        .getRecoveryOptions(
+          session,
+          pendingApproval.recoveryRunId,
+          activeCampaignId,
+          planData.plan.planId
+        )
+        .then((res) => setLocalOptions(res.options || []))
+        .catch(() => {});
+    }
+  }, [session, activeCampaignId, planData?.plan?.planId, pendingApproval?.recoveryRunId, recoveryOptions.length]);
+
+  const effectiveTarget =
+    affectedEntityId || volunteers[0]?.volunteerId || routes[0]?.routeId || "";
   const effectiveSelected =
-    selectedCandId || recoveryOptions[0]?.candidate_id || pendingApproval?.allowedCandidateIds?.[0] || "";
-  const selectedOption = recoveryOptions.find((o) => o.candidate_id === effectiveSelected) || recoveryOptions[0];
+    selectedCandId || optionsList[0]?.candidate_id || pendingApproval?.allowedCandidateIds?.[0] || "";
+  const selectedOption =
+    optionsList.find((o) => o.candidate_id === effectiveSelected) || optionsList[0];
+
+  const canReportDisruption =
+    session?.permissions?.includes("DISRUPTION_REPORT") ||
+    [
+      "Coordinator",
+      "OPERATIONS_ADMIN",
+      "SUPER_ADMIN",
+      "LOGISTICS_MANAGER",
+      "SHELTER_MANAGER",
+      "COLLECTION_CENTRE_MANAGER",
+      "VOLUNTEER_COORDINATOR",
+    ].includes(session?.role);
+
+  const canApproveRecovery =
+    session?.permissions?.includes("RECOVERY_APPROVE") ||
+    ["Coordinator", "OPERATIONS_ADMIN", "SUPER_ADMIN"].includes(session?.role);
 
   if (!planData) {
     return (
       <div className="space-y-4">
-        <StateBanner loading={loading} error={error} onDismiss={clearError} lastUpdatedAt={lastUpdatedAt} />
+        <StateBanner loading={loading} error={localErr || error} onDismiss={() => { setLocalErr(null); clearError(); }} lastUpdatedAt={lastUpdatedAt} />
         <EmptyState
           title="No active operational plan loaded"
-          description="Generate the initial OR-Tools Blanket Run distribution plan first to inspect the Digital Twin and trigger Fog Mode disruptions."
-          actionLabel="Generate Initial Plan"
-          onAction={generateInitialPlan}
+          description="Create centres, shelters, volunteers, and routes in Planning, then generate an initial distribution plan to unlock Recovery Workspace."
+          actionLabel={routes.length ? "Generate Initial Plan" : "Go to Planning Setup"}
+          onAction={async () => {
+            if (!routes.length) {
+              navigate("/planning");
+              return;
+            }
+            try {
+              await generateInitialPlan();
+            } catch (ex) {
+              setLocalErr(ex.message);
+            }
+          }}
         />
       </div>
     );
@@ -52,6 +111,24 @@ export function RecoveryWorkspacePage() {
   const graphNodes = rippleImpact?.nodes || planData.digitalTwin?.nodes || [];
   const graphEdges = rippleImpact?.edges || planData.digitalTwin?.edges || [];
   const affectedShelterIds = (rippleImpact?.shelter_impacts || []).map((s) => s.shelter_id);
+
+  const handleTrigger = async () => {
+    setLocalErr(null);
+    if (!effectiveTarget) {
+      setLocalErr("Select an affected volunteer or logistics route first.");
+      return;
+    }
+    try {
+      await triggerFogDisruption({
+        eventType,
+        affectedEntityId: effectiveTarget,
+        delayMinutes,
+        source: disruptionSource,
+      });
+    } catch (ex) {
+      setLocalErr(ex.message);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -62,10 +139,10 @@ export function RecoveryWorkspacePage() {
             <span>Plan {planData.plan.planId}</span>
             <span>· Version v{planData.plan.activeVersion}</span>
             <span>· Status: {planData.plan.status}</span>
-            <SimulatedBadge />
+            {disruptionSource === "SIMULATED" && <SimulatedBadge />}
           </div>
         </div>
-        <StateBanner loading={loading} error={error} onDismiss={clearError} lastUpdatedAt={lastUpdatedAt} />
+        <StateBanner loading={loading} error={localErr || error} onDismiss={() => { setLocalErr(null); clearError(); }} lastUpdatedAt={lastUpdatedAt} />
       </div>
 
       {/* 4-ZONE RECOVERY WORKSPACE: LEFT | CENTRE | RIGHT */}
@@ -74,9 +151,9 @@ export function RecoveryWorkspacePage() {
         <div className="space-y-3 rounded-xl border border-slate-800 bg-navy-900 p-4 lg:col-span-3">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-1.5 text-sm font-semibold text-amber-300">
-              <Flame className="h-4 w-4" /> Fog Mode Trigger
+              <Flame className="h-4 w-4" /> Disruption Trigger
             </h2>
-            <SimulatedBadge />
+            {disruptionSource === "SIMULATED" && <SimulatedBadge />}
           </div>
           <div className="space-y-2 text-xs">
             <label className="block text-slate-400">Disruption Type</label>
@@ -85,25 +162,32 @@ export function RecoveryWorkspacePage() {
               onChange={(e) => setEventType(e.target.value)}
               className="w-full rounded border border-slate-700 bg-navy-950 px-2.5 py-1.5 text-slate-100"
             >
-              <option value="TRAIN_DELAY">TRAIN_DELAY (Fog)</option>
+              <option value="TRAIN_DELAY">TRAIN_DELAY (Fog / Rail)</option>
               <option value="VOLUNTEER_DELAY">VOLUNTEER_DELAY</option>
               <option value="ROAD_CLOSURE">ROAD_CLOSURE</option>
               <option value="VEHICLE_BREAKDOWN">VEHICLE_BREAKDOWN</option>
+              <option value="INVENTORY_SHORTAGE">INVENTORY_SHORTAGE</option>
             </select>
 
-            <label className="block text-slate-400">Affected Entity</label>
+            <label className="block text-slate-400">Affected Volunteer / Route</label>
             <select
-              value={affectedEntityId}
+              value={effectiveTarget}
               onChange={(e) => setAffectedEntityId(e.target.value)}
               className="w-full rounded border border-slate-700 bg-navy-950 px-2.5 py-1.5 text-slate-100"
             >
               {volunteers.map((v) => (
                 <option key={v.volunteerId} value={v.volunteerId}>
-                  {v.nameHandle} ({v.volunteerId})
+                  Volunteer: {v.nameHandle} ({v.volunteerId})
                 </option>
               ))}
-              <option value="rte-01">Route rte-01</option>
-              <option value="rte-02">Route rte-02</option>
+              {routes.map((r) => (
+                <option key={r.routeId} value={r.routeId}>
+                  Route: {r.centreId} → {r.shelterId} ({r.routeId})
+                </option>
+              ))}
+              {!volunteers.length && !routes.length && (
+                <option value="">No volunteers or routes in campaign</option>
+              )}
             </select>
 
             <label className="block text-slate-400">Delay (minutes)</label>
@@ -112,20 +196,39 @@ export function RecoveryWorkspacePage() {
               onChange={(e) => setDelayMinutes(Number(e.target.value))}
               className="w-full rounded border border-slate-700 bg-navy-950 px-2.5 py-1.5 text-slate-100"
             >
-              {[15, 30, 45, 60, 90].map((m) => (
+              {[15, 30, 45, 60, 90, 120].map((m) => (
                 <option key={m} value={m}>
                   +{m} minutes
                 </option>
               ))}
             </select>
 
+            <label className="block text-slate-400">Event Classification</label>
+            <select
+              value={disruptionSource}
+              onChange={(e) => setDisruptionSource(e.target.value)}
+              className="w-full rounded border border-slate-700 bg-navy-950 px-2.5 py-1.5 text-slate-100"
+            >
+              <option value="OPERATOR_REPORTED">OPERATOR_REPORTED (Live Incident)</option>
+              <option value="SIMULATED">SIMULATED (Drill / Exercise)</option>
+            </select>
+
             <button
-              onClick={() => triggerFogDisruption({ eventType, affectedEntityId, delayMinutes })}
-              disabled={session?.role !== "Coordinator" || loading}
+              onClick={handleTrigger}
+              disabled={!canReportDisruption || !effectiveTarget || loading}
               className="w-full rounded-lg bg-red-600 py-2 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-40"
             >
-              Trigger Simulated Disruption
+              {loading
+                ? "Running Ripple & Solver..."
+                : disruptionSource === "SIMULATED"
+                  ? "Trigger Simulated Disruption"
+                  : "Report Disruption & Generate Recovery"}
             </button>
+            {!canReportDisruption && (
+              <p className="text-[11px] text-amber-300">
+                Your role ({session?.role}) is read-only for reporting disruptions.
+              </p>
+            )}
           </div>
 
           {rippleImpact && (
@@ -169,13 +272,13 @@ export function RecoveryWorkspacePage() {
           <h2 className="text-sm font-semibold text-slate-200">
             Minimum-Change Recovery Options
           </h2>
-          {!recoveryOptions.length ? (
+          {!optionsList.length ? (
             <p className="text-xs text-slate-400">
-              Trigger a Fog Mode disruption on the left to generate and verify OR-Tools recovery alternatives.
+              Select a volunteer or route on the left and click &ldquo;Report Disruption &amp; Generate Recovery&rdquo; to calculate OR-Tools alternatives.
             </p>
           ) : (
             <div className="space-y-2.5">
-              {recoveryOptions.map((opt) => {
+              {optionsList.map((opt) => {
                 const isSelected = opt.candidate_id === effectiveSelected;
                 const verStatus = opt.verification?.status || "UNKNOWN";
                 return (
@@ -212,7 +315,7 @@ export function RecoveryWorkspacePage() {
             </div>
           )}
 
-          {pendingApproval && session?.role === "Coordinator" && (
+          {pendingApproval && canApproveRecovery && (
             <div className="space-y-2 border-t border-slate-800 pt-3">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
                 <ShieldAlert className="h-4 w-4" /> Pending Human Approval ({pendingApproval.approvalId})
@@ -225,27 +328,37 @@ export function RecoveryWorkspacePage() {
               />
               <div className="flex gap-2">
                 <button
-                  onClick={() =>
-                    submitApprovalDecision({
-                      approvalId: pendingApproval.approvalId,
-                      decision: "APPROVE",
-                      selectedCandidateId: effectiveSelected,
-                      comment,
-                    })
-                  }
+                  onClick={async () => {
+                    setLocalErr(null);
+                    try {
+                      await submitApprovalDecision({
+                        approvalId: pendingApproval.approvalId,
+                        decision: "APPROVE",
+                        selectedCandidateId: effectiveSelected,
+                        comment,
+                      });
+                    } catch (ex) {
+                      setLocalErr(ex.message);
+                    }
+                  }}
                   disabled={!effectiveSelected || loading}
-                  className="flex-1 rounded-lg bg-emerald-500 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                  className="flex-1 rounded-lg bg-emerald-500 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
                 >
                   Approve &amp; Apply
                 </button>
                 <button
-                  onClick={() =>
-                    submitApprovalDecision({
-                      approvalId: pendingApproval.approvalId,
-                      decision: "REJECT",
-                      comment,
-                    })
-                  }
+                  onClick={async () => {
+                    setLocalErr(null);
+                    try {
+                      await submitApprovalDecision({
+                        approvalId: pendingApproval.approvalId,
+                        decision: "REJECT",
+                        comment,
+                      });
+                    } catch (ex) {
+                      setLocalErr(ex.message);
+                    }
+                  }}
                   disabled={loading}
                   className="rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/25"
                 >

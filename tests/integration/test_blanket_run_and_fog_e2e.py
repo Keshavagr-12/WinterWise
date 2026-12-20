@@ -226,3 +226,88 @@ def test_empty_db_production_onboarding_reconcile_and_live_rail_recovery():
 
     notifs = client.get(f"/notifications?campaignId={cid}", headers=hdrs).json()["data"]["items"]
     assert len(notifs) >= 1
+
+
+def test_planning_preconditions_partial_coverage_and_plan_listing():
+    """Verify clear precondition errors, partial-capacity planning (strictDemand=false), and GET /plans."""
+    reset_local_repository()
+    reset_rate_limiter()
+    client = TestClient(combined_app)
+    hdrs = {"X-Local-User-Sub": "ops-1", "X-Local-Tenant-Id": "t-plan", "X-Local-Roles": "OPERATIONS_ADMIN"}
+
+    cid = client.post(
+        "/campaigns",
+        headers=hdrs,
+        json={
+            "name": "Partial Stock Planning Test",
+            "region": "North",
+            "startDate": "2026-12-17",
+            "endDate": "2026-12-24",
+            "targetBeneficiaries": 150,
+        },
+    ).json()["data"]["campaign"]["campaignId"]
+
+    # Missing prerequisites return specific 422 messages rather than generic crashes
+    miss_ctr = client.post("/plans/generate", headers=hdrs, json={"campaignId": cid})
+    assert miss_ctr.status_code == 422
+    assert miss_ctr.json()["error"]["code"] == "MISSING_CENTRES"
+
+    ctr = client.post(
+        "/inventory/centres",
+        headers=hdrs,
+        json={"campaignId": cid, "name": "Depot 1", "location": "Zone 1", "initialBlankets": 80},
+    ).json()["data"]["centre"]["centreId"]
+
+    shl = client.post(
+        "/shelters",
+        headers=hdrs,
+        json={
+            "campaignId": cid,
+            "name": "Shelter 1",
+            "location": "Zone 2",
+            "beneficiaries": 150,
+            "requiredBlankets": 150,
+            "currentStock": 0,
+        },
+    ).json()["data"]["shelter"]["shelterId"]
+
+    client.post(
+        "/volunteers",
+        headers=hdrs,
+        json={
+            "campaignId": cid,
+            "nameHandle": "Driver 1",
+            "startLocation": "Zone 1",
+            "transportMode": "VAN",
+            "carryingCapacity": 100,
+        },
+    )
+
+    miss_rte = client.post("/plans/generate", headers=hdrs, json={"campaignId": cid})
+    assert miss_rte.status_code == 422
+    assert miss_rte.json()["error"]["code"] == "MISSING_ROUTES"
+
+    client.post(
+        "/routes",
+        headers=hdrs,
+        json={"campaignId": cid, "centreId": ctr, "shelterId": shl, "vehicleCapacity": 100, "travelMinutes": 20},
+    )
+
+    # Strict 100% fails with recommendation when stock=80 < demand=150
+    strict_fail = client.post("/plans/generate", headers=hdrs, json={"campaignId": cid, "strictDemand": True})
+    assert strict_fail.status_code == 422
+    assert "70" in strict_fail.json()["error"]["message"]
+
+    # Default partial-coverage mode maximizes delivery cleanly (80/150) & persists latestPlanId
+    ok_plan = client.post("/plans/generate", headers=hdrs, json={"campaignId": cid})
+    assert ok_plan.status_code == 201
+    p_data = ok_plan.json()["data"]
+    assert p_data["versionSnapshot"]["metrics"]["total_delivered"] == 80
+    assert p_data["versionSnapshot"]["metrics"]["unmet_demand"] == 70
+    assert p_data["verification"]["status"] == "VALID_WITH_WARNINGS"
+
+    plans_list = client.get(f"/plans?campaignId={cid}", headers=hdrs).json()["data"]["items"]
+    assert len(plans_list) == 1
+    details = client.get(f"/campaigns/{cid}", headers=hdrs).json()["data"]
+    assert details["stats"]["latestPlanId"] == p_data["plan"]["planId"]
+
